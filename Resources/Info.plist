@@ -17,9 +17,17 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.1</string>
+	<string>1.0.2</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/xiewei3536/ClipVault/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Cc2juUNzCKlh6jINBZb2TJOmZCVscTQuO87AfdbSiGA=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>LSMinimumSystemVersion</key>

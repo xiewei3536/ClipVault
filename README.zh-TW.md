@@ -1,0 +1,92 @@
+<div align="center">
+
+<img src="Resources/AppIcon.iconset/icon_256x256.png" width="120" alt="ClipVault 圖示">
+
+# ClipVault 剪貼寶
+
+**優雅記住你複製過的一切。**
+
+精緻、原生的 macOS 剪貼簿歷史管理工具。
+Universal Binary — 原生支援 **Apple Silicon（M 系列）** 與 **Intel** 晶片，需 macOS 13+。
+
+[English](README.md) · **繁體中文** · [简体中文](README.zh-CN.md)
+
+![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
+![Arch](https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-purple)
+![Swift](https://img.shields.io/badge/Swift-5.9-orange)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+<img src="docs/screenshots/panel-dark-zh-Hant.png" width="760" alt="ClipVault 主面板">
+
+</div>
+
+## ✨ 功能特色
+
+- 📋 **完整剪貼簿歷史** — 純文字、富文字（RTF）、圖片、檔案、連結、HEX 色碼，全部自動記錄
+- 🕐 **清楚的時間記錄** — 每筆保存「複製時間 + 最近使用時間 + 使用次數」；列表依 今天／昨天／本週／更早 分組，滑鼠停留與預覽可看完整時間戳
+- ⌨️ **全域快捷鍵** — 任何地方按 `⇧⌘V` 呼出面板（可完全自訂）
+- ⚡ **瞬間貼上** — 點擊或按 `⏎` 直接貼回原本使用的 App；`⌘1`–`⌘9` 秒貼前九筆；`⌥⏎` 以純文字貼上
+- 🔍 **即時搜尋 + 智慧分類** — 輸入即篩選；自動辨識連結與 HEX 色碼（附即時色票）
+- 📌 **釘選收藏** — 常用內容釘選置頂，永不被清除
+- 👁 **空白鍵預覽** — 按 `Space` 開啟 Quick Look 式預覽與完整中繼資料
+- 🌐 **語言自訂** — 繁體中文、簡體中文、English，即時切換或跟隨系統
+- 🔄 **自動更新** — 內建 Sparkle：App 會自動檢查新版本、跳出更新通知，並可自動下載安裝
+- 🎨 **精緻介面** — 毛玻璃面板、漸層主題、深淺色模式、來源 App 圖示、可拖曳內容到其他 App
+- 🔒 **隱私優先** — 自動略過密碼管理器標記的敏感內容；資料 100% 儲存在本機
+- ♻️ **智慧去重** — 重複複製相同內容自動合併升頂並累計次數，不產生重複記錄
+
+## 📦 安裝
+
+到 [**Releases**](https://github.com/xiewei3536/ClipVault/releases/latest) 下載最新的 `ClipVault-x.y.z.dmg`，打開後把 **ClipVault** 拖進 **應用程式** 資料夾。
+
+第一次啟動：
+
+1. App 為本機 ad-hoc 簽章 — 第一次請對 **ClipVault.app** 按右鍵 → **打開**（通過 Gatekeeper）
+2. 選單列會出現 📋 圖示，按 `⇧⌘V` 開啟面板
+3. 要「直接貼上」到其他 App，請依提示到 **系統設定 → 隱私權與安全性 → 輔助使用** 允許 ClipVault。未授權時內容仍會複製好，自行按 `⌘V` 即可
+
+> 更新新版本後，可能需要重新授權輔助使用（先在清單中按 **−** 移除 ClipVault，再重新加入），因為 ad-hoc 簽章在不同建置間會改變。
+
+## ⌨️ 快捷鍵
+
+| 快捷鍵 | 動作 |
+|---|---|
+| `⇧⌘V` | 開關面板（可自訂） |
+| `↑` `↓` | 移動選擇 |
+| `⏎` | 貼上 |
+| `⌥⏎` | 以純文字貼上 |
+| `Space` | 預覽（完整內容 + 精確時間戳） |
+| `⌘1`–`⌘9` | 快速貼上第 1–9 筆 |
+| `⌘P` | 釘選／取消釘選 |
+| `⌘⌫` | 刪除選中項 |
+| `⌘,` | 設定 |
+| `Esc` | 清除搜尋／關閉 |
+
+## 🛠 從原始碼建置
+
+需求：macOS 13+、Swift 5.9+（Xcode 或 Command Line Tools 皆可）。
+
+```bash
+git clone https://github.com/xiewei3536/ClipVault.git
+cd ClipVault
+./Scripts/build.sh        # → dist/ClipVault.app（arm64 + x86_64 通用二進位）
+```
+
+其他指令：
+
+```bash
+swift build                                  # 除錯建置（原生架構）
+swift run ClipVault --snapshot /tmp/shots    # 離屏渲染 UI 截圖（開發工具）
+swift Scripts/make_icon.swift "$PWD"         # 重新產生 App 圖示
+./Scripts/release.sh 1.2.3                   # 建置、打包 DMG、簽署 appcast、發布 GitHub Release
+```
+
+推送 `v*` 標籤時，GitHub Actions 也會自動建置並發布（見 `.github/workflows/release.yml`）。
+
+## 🗂 資料與隱私
+
+歷史記錄儲存於本機 `~/Library/Application Support/ClipVault/`（JSON 索引 + 圖片/RTF Blob 檔案）。所有資料不出你的 Mac — 唯一的網路存取是 Sparkle 向 GitHub Releases 檢查更新。
+
+## 📄 授權
+
+[MIT](LICENSE)

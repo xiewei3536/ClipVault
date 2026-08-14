@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          BUILD="$(date +%Y%m%d%H%M)"
+          plutil -replace CFBundleShortVersionString -string "$VERSION" Resources/Info.plist
+          plutil -replace CFBundleVersion -string "$BUILD" Resources/Info.plist
+
+      - name: Build universal app (arm64 + x86_64)
+        run: ./Scripts/build.sh
+
+      - name: Package DMG
+        run: ./Scripts/make_dmg.sh
+
+      - name: Generate signed appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::Repository secret SPARKLE_PRIVATE_KEY is not set — updates cannot be signed."
+            exit 1
+          fi
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle_key"
+          SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle_key" ./Scripts/gen_appcast.sh
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ClipVault ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/ClipVault-*.dmg
+            dist/appcast.xml

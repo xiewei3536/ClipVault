@@ -35,6 +35,9 @@ final class StatusBarController {
         let settingsItem = NSMenuItem(title: tr("menu.settings"), action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
+        let updateItem = NSMenuItem(title: tr("update.check"), action: #selector(checkUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
         let clearItem = NSMenuItem(title: tr("menu.clear"), action: #selector(clearHistory), keyEquivalent: "")
         clearItem.target = self
         menu.addItem(clearItem)
@@ -50,6 +53,7 @@ final class StatusBarController {
 
     @objc private func showPanel() { PanelController.shared.show(fromStatusButton: statusItem.button) }
     @objc private func openSettings() { SettingsWindowController.shared.show() }
+    @objc private func checkUpdates() { UpdaterManager.shared.checkForUpdates() }
     @objc private func clearHistory() { HistoryStore.shared.clear(includingPinned: false) }
     @objc private func quit() { NSApp.terminate(nil) }
 }
@@ -69,6 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PanelController.shared.toggle()
         }
         HotkeyManager.shared.registerFromPrefs()
+
+        // Start Sparkle's scheduled update checks.
+        _ = UpdaterManager.shared
 
         seedWelcomeItemIfNeeded()
     }

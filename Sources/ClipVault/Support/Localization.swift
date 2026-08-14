@@ -249,6 +249,14 @@ final class L10n: ObservableObject {
         "ax.open":             Entry(en: "Open System Settings", hans: "打开系统设置", hant: "打開系統設定"),
         "ax.later":            Entry(en: "Later", hans: "稍后", hant: "稍後"),
 
+        // Updates
+        "update.check":        Entry(en: "Check for Updates…", hans: "检查更新…", hant: "檢查更新…"),
+        "update.auto":         Entry(en: "Download & install updates automatically",
+                                     hans: "自动下载并安装更新", hant: "自動下載並安裝更新"),
+        "update.note":         Entry(en: "ClipVault checks GitHub for new versions once a day.",
+                                     hans: "剪贴宝每天自动向 GitHub 检查一次新版本。",
+                                     hant: "剪貼寶每天自動向 GitHub 檢查一次新版本。"),
+
         // Toast
         "toast.copied":        Entry(en: "Copied", hans: "已复制", hant: "已複製"),
         "toast.pasted":        Entry(en: "Pasted", hans: "已粘贴", hant: "已貼上"),

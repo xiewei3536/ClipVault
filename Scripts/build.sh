@@ -27,7 +27,7 @@ lipo -info "$UNIVERSAL"
 
 echo "==> Assembling $APP ..."
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$UNIVERSAL" "$APP/Contents/MacOS/$APP_NAME"
 rm "$UNIVERSAL"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
@@ -37,7 +37,16 @@ if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
+echo "==> Embedding Sparkle.framework..."
+SPARKLE_FW="$(find .build/arm64/artifacts -type d -name "Sparkle.framework" -path "*macos*" | head -1)"
+if [ -z "$SPARKLE_FW" ]; then
+  echo "Sparkle.framework not found in build artifacts" >&2
+  exit 1
+fi
+cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
+
 echo "==> Ad-hoc code signing..."
+codesign --force --deep -s - "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --force -s - "$APP"
 
 echo "==> Done: $APP"

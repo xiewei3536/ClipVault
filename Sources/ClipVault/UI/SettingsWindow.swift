@@ -434,6 +434,7 @@ struct DataSettingsView: View {
 
 struct AboutView: View {
     @EnvironmentObject var l10n: L10n
+    @State private var autoDownload = UpdaterManager.shared.automaticallyDownloadsUpdates
 
     private var archLabel: String {
         #if arch(arm64)
@@ -470,6 +471,29 @@ struct AboutView: View {
             .font(.system(size: 11.5))
             .foregroundStyle(.secondary)
             .padding(.top, 8)
+
+            VStack(spacing: 10) {
+                Button {
+                    UpdaterManager.shared.checkForUpdates()
+                } label: {
+                    Label(tr("update.check"), systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+
+                Toggle(tr("update.auto"), isOn: $autoDownload)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 11.5))
+                    .onChange(of: autoDownload) { newValue in
+                        UpdaterManager.shared.automaticallyDownloadsUpdates = newValue
+                    }
+
+                Text(tr("update.note"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.top, 14)
 
             Spacer()
         }
