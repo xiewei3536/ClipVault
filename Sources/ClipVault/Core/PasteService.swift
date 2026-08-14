@@ -59,12 +59,28 @@ final class PasteService {
         NSWorkspace.shared.open(url)
     }
 
+    /// Waits until the user has released all physical modifier keys
+    /// (⇧⌘ from the hotkey, ⌥ from ⌥⏎ …), then sends ⌘V. Otherwise the
+    /// held modifiers would merge into the synthetic event and the target
+    /// app would see ⇧⌘V / ⌥⌘V instead of a plain paste.
+    func sendPasteKeystrokeWhenReady(deadline: Date = Date().addingTimeInterval(1.0)) {
+        let held = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
+        if held.isEmpty || Date() > deadline {
+            // Tiny grace period so the key window handoff completes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+                self?.sendPasteKeystroke()
+            }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
+                self?.sendPasteKeystrokeWhenReady(deadline: deadline)
+            }
+        }
+    }
+
     /// Sends ⌘V to the frontmost application.
     func sendPasteKeystroke() {
         guard isAccessibilityTrusted else { return }
         let src = CGEventSource(stateID: .combinedSessionState)
-        src?.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
-                                                        state: .eventSuppressionStateSuppressionInterval)
         let keyDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
         let keyUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
         keyDown?.flags = .maskCommand

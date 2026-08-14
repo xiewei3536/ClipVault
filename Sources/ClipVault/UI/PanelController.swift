@@ -148,9 +148,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         selectedID = flatItems.first?.id
         searchFocusToken += 1
 
+        // Deliberately NOT activating the app: the panel is a non-activating
+        // key panel, so the previous app keeps focus and ⌘V lands there directly.
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.14
             panel.animator().alphaValue = 1
@@ -158,6 +159,13 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
         installKeyMonitor()
         startNowTimer()
+
+        // Second nudge for the search field focus — SwiftUI sometimes needs it
+        // when the key window belongs to a non-active app.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self, self.isVisible else { return }
+            self.searchFocusToken += 1
+        }
     }
 
     func hide(reactivatePrevious: Bool = true) {
@@ -167,8 +175,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         previewItem = nil
         toast = nil
         panel.orderOut(nil)
-        if reactivatePrevious {
-            previousApp?.activate()
+        // Only hand focus back if we actually became the active app
+        // (e.g. via the settings window); the non-activating panel normally
+        // leaves the previous app active the whole time.
+        if reactivatePrevious && NSApp.isActive {
+            yieldAndActivate(previousApp)
         }
     }
 
@@ -233,18 +244,27 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         hide(reactivatePrevious: false)
         isHidingForPaste = false
 
-        if Prefs.shared.autoPaste {
-            if PasteService.shared.isAccessibilityTrusted {
-                target?.activate()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                    PasteService.shared.sendPasteKeystroke()
-                }
-            } else {
-                showAccessibilityAlert()
-            }
-        } else {
-            target?.activate()
+        guard Prefs.shared.autoPaste else { return }
+        guard PasteService.shared.isAccessibilityTrusted else {
+            showAccessibilityAlert()
+            return
         }
+
+        // Normally the previous app is still active (non-activating panel) and
+        // the keystroke can be sent right away. If we somehow became active
+        // (settings window etc.), yield activation back first.
+        if NSApp.isActive, let target {
+            yieldAndActivate(target)
+        }
+        PasteService.shared.sendPasteKeystrokeWhenReady()
+    }
+
+    private func yieldAndActivate(_ app: NSRunningApplication?) {
+        guard let app else { return }
+        if #available(macOS 14.0, *) {
+            NSApp.yieldActivation(to: app)
+        }
+        app.activate()
     }
 
     /// Copies without closing the panel (hover button).

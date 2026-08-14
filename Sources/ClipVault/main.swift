@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ApplicationServices
 
 final class StatusBarController {
     private var statusItem: NSStatusItem!
@@ -89,6 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             hash: HistoryStore.hash(of: "clipvault.welcome"))
         HistoryStore.shared.ingest(item)
     }
+}
+
+// Diagnostic: `ClipVault --check-ax` prints the Accessibility trust state.
+if CommandLine.arguments.contains("--check-ax") {
+    print("AXIsProcessTrusted = \(AXIsProcessTrusted())")
+    exit(0)
 }
 
 let app = NSApplication.shared
