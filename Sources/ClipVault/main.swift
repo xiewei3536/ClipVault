@@ -1,0 +1,98 @@
+import AppKit
+import SwiftUI
+
+final class StatusBarController {
+    private var statusItem: NSStatusItem!
+
+    init() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            let image = NSImage(systemSymbolName: "doc.on.clipboard.fill", accessibilityDescription: "ClipVault")
+            image?.isTemplate = true
+            button.image = image
+            button.target = self
+            button.action = #selector(handleClick)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+    }
+
+    @objc private func handleClick() {
+        guard let event = NSApp.currentEvent else { return }
+        if event.type == .rightMouseUp {
+            showMenu()
+        } else {
+            PanelController.shared.toggle(fromStatusButton: statusItem.button)
+        }
+    }
+
+    private func showMenu() {
+        let menu = NSMenu()
+        let showItem = NSMenuItem(title: tr("menu.show"), action: #selector(showPanel), keyEquivalent: "")
+        showItem.target = self
+        menu.addItem(showItem)
+        menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: tr("menu.settings"), action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        let clearItem = NSMenuItem(title: tr("menu.clear"), action: #selector(clearHistory), keyEquivalent: "")
+        clearItem.target = self
+        menu.addItem(clearItem)
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: tr("menu.quit"), action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func showPanel() { PanelController.shared.show(fromStatusButton: statusItem.button) }
+    @objc private func openSettings() { SettingsWindowController.shared.show() }
+    @objc private func clearHistory() { HistoryStore.shared.clear(includingPinned: false) }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusBar: StatusBarController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.appearance = Prefs.shared.appearance.nsAppearance
+
+        statusBar = StatusBarController()
+
+        ClipboardMonitor.shared.start()
+
+        HotkeyManager.shared.onTrigger = {
+            PanelController.shared.toggle()
+        }
+        HotkeyManager.shared.registerFromPrefs()
+
+        seedWelcomeItemIfNeeded()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ClipboardMonitor.shared.stop()
+    }
+
+    /// First launch: greet the user with one history entry that doubles as a tutorial.
+    private func seedWelcomeItemIfNeeded() {
+        let key = "didSeedWelcome"
+        guard !UserDefaults.standard.bool(forKey: key), HistoryStore.shared.items.isEmpty else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let text = tr("app.tagline") + "  🎉  " + Prefs.shared.hotkeyDescription
+        let item = ClipItem(kind: .text, text: text,
+                            sourceAppName: tr("app.name"),
+                            sourceAppBundleID: Bundle.main.bundleIdentifier,
+                            byteCount: text.utf8.count,
+                            hash: HistoryStore.hash(of: "clipvault.welcome"))
+        HistoryStore.shared.ingest(item)
+    }
+}
+
+let app = NSApplication.shared
+SnapshotMode.runIfRequested()
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

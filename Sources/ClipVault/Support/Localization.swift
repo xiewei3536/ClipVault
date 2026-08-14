@@ -1,0 +1,263 @@
+import Foundation
+import Combine
+
+// MARK: - App language
+
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case system = "system"
+    case english = "en"
+    case simplified = "zh-Hans"
+    case traditional = "zh-Hant"
+
+    var id: String { rawValue }
+
+    /// Name shown in the language picker (always in its own language).
+    var displayName: String {
+        switch self {
+        case .system:      return L10n.shared.t("language.system")
+        case .english:     return "English"
+        case .simplified:  return "简体中文"
+        case .traditional: return "繁體中文"
+        }
+    }
+}
+
+// MARK: - Localization manager (runtime switchable)
+
+final class L10n: ObservableObject {
+    static let shared = L10n()
+
+    private static let defaultsKey = "clipvault.language"
+
+    @Published var language: AppLanguage {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Self.defaultsKey)
+            rebuildFormatters()
+        }
+    }
+
+    private(set) var relativeFormatter = RelativeDateTimeFormatter()
+    private(set) var fullFormatter = DateFormatter()
+    private(set) var timeFormatter = DateFormatter()
+
+    private init() {
+        let saved = UserDefaults.standard.string(forKey: Self.defaultsKey)
+        language = AppLanguage(rawValue: saved ?? "") ?? .system
+        rebuildFormatters()
+    }
+
+    /// The language actually in effect (resolves `.system`).
+    var effective: AppLanguage {
+        if language != .system { return language }
+        for lang in Locale.preferredLanguages {
+            let lower = lang.lowercased()
+            if lower.hasPrefix("zh") {
+                if lower.contains("hant") || lower.contains("tw") || lower.contains("hk") || lower.contains("mo") {
+                    return .traditional
+                }
+                return .simplified
+            }
+            if lower.hasPrefix("en") { return .english }
+        }
+        return .english
+    }
+
+    var locale: Locale {
+        switch effective {
+        case .english:     return Locale(identifier: "en_US")
+        case .simplified:  return Locale(identifier: "zh_CN")
+        case .traditional: return Locale(identifier: "zh_TW")
+        case .system:      return Locale.current
+        }
+    }
+
+    private func rebuildFormatters() {
+        let loc = locale
+        relativeFormatter = RelativeDateTimeFormatter()
+        relativeFormatter.locale = loc
+        relativeFormatter.unitsStyle = .short
+
+        fullFormatter = DateFormatter()
+        fullFormatter.locale = loc
+        fullFormatter.dateStyle = .medium
+        fullFormatter.timeStyle = .medium
+
+        timeFormatter = DateFormatter()
+        timeFormatter.locale = loc
+        timeFormatter.dateFormat = "HH:mm"
+    }
+
+    func relative(_ date: Date, from now: Date = Date()) -> String {
+        let interval = now.timeIntervalSince(date)
+        if interval < 60 { return t("time.justNow") }
+        return relativeFormatter.localizedString(for: date, relativeTo: now)
+    }
+
+    func full(_ date: Date) -> String { fullFormatter.string(from: date) }
+
+    func t(_ key: String) -> String {
+        let lang = effective
+        guard let entry = Self.table[key] else { return key }
+        switch lang {
+        case .simplified:  return entry.hans
+        case .traditional: return entry.hant
+        default:           return entry.en
+        }
+    }
+
+    func t(_ key: String, _ args: CVarArg...) -> String {
+        String(format: t(key), locale: locale, arguments: args)
+    }
+
+    // MARK: - String table
+
+    struct Entry { let en: String; let hans: String; let hant: String }
+
+    private static let table: [String: Entry] = [
+        // General
+        "app.name":            Entry(en: "ClipVault", hans: "剪贴宝", hant: "剪貼寶"),
+        "app.tagline":         Entry(en: "Your clipboard, remembered beautifully.",
+                                      hans: "优雅记住你复制过的一切。",
+                                      hant: "優雅記住你複製過的一切。"),
+
+        // Menu
+        "menu.show":           Entry(en: "Show ClipVault", hans: "显示剪贴宝", hant: "顯示剪貼寶"),
+        "menu.settings":       Entry(en: "Settings…", hans: "设置…", hant: "設定…"),
+        "menu.clear":          Entry(en: "Clear Unpinned History", hans: "清除未固定历史", hant: "清除未釘選歷史"),
+        "menu.quit":           Entry(en: "Quit ClipVault", hans: "退出剪贴宝", hant: "結束剪貼寶"),
+
+        // Search & filters
+        "search.placeholder":  Entry(en: "Search history…", hans: "搜索剪贴历史…", hant: "搜尋剪貼歷史…"),
+        "filter.all":          Entry(en: "All", hans: "全部", hant: "全部"),
+        "filter.text":         Entry(en: "Text", hans: "文本", hant: "文字"),
+        "filter.image":        Entry(en: "Images", hans: "图片", hant: "圖片"),
+        "filter.link":         Entry(en: "Links", hans: "链接", hant: "連結"),
+        "filter.file":         Entry(en: "Files", hans: "文件", hant: "檔案"),
+        "filter.color":        Entry(en: "Colors", hans: "颜色", hant: "顏色"),
+        "filter.pinned":       Entry(en: "Pinned", hans: "已固定", hant: "已釘選"),
+
+        // Sections
+        "section.pinned":      Entry(en: "Pinned", hans: "已固定", hant: "已釘選"),
+        "section.today":       Entry(en: "Today", hans: "今天", hant: "今天"),
+        "section.yesterday":   Entry(en: "Yesterday", hans: "昨天", hant: "昨天"),
+        "section.thisWeek":    Entry(en: "This Week", hans: "本周", hant: "本週"),
+        "section.earlier":     Entry(en: "Earlier", hans: "更早", hant: "更早"),
+
+        // Kinds
+        "kind.text":           Entry(en: "Text", hans: "文本", hant: "文字"),
+        "kind.richText":       Entry(en: "Rich Text", hans: "富文本", hant: "富文字"),
+        "kind.image":          Entry(en: "Image", hans: "图片", hant: "圖片"),
+        "kind.link":           Entry(en: "Link", hans: "链接", hant: "連結"),
+        "kind.file":           Entry(en: "File", hans: "文件", hant: "檔案"),
+        "kind.color":          Entry(en: "Color", hans: "颜色", hant: "顏色"),
+
+        // Row meta
+        "meta.characters":     Entry(en: "%d characters", hans: "%d 个字符", hant: "%d 個字元"),
+        "meta.files":          Entry(en: "%d files", hans: "%d 个文件", hant: "%d 個檔案"),
+        "meta.usedTimes":      Entry(en: "Used %d times", hans: "使用 %d 次", hant: "使用 %d 次"),
+        "time.justNow":        Entry(en: "just now", hans: "刚刚", hant: "剛剛"),
+
+        // Actions
+        "action.paste":        Entry(en: "Paste", hans: "粘贴", hant: "貼上"),
+        "action.copy":         Entry(en: "Copy", hans: "复制", hant: "複製"),
+        "action.pin":          Entry(en: "Pin", hans: "固定", hant: "釘選"),
+        "action.unpin":        Entry(en: "Unpin", hans: "取消固定", hant: "取消釘選"),
+        "action.delete":       Entry(en: "Delete", hans: "删除", hant: "刪除"),
+        "action.preview":      Entry(en: "Preview", hans: "预览", hant: "預覽"),
+        "action.pastePlain":   Entry(en: "Paste as Plain Text", hans: "以纯文本粘贴", hant: "以純文字貼上"),
+
+        // Footer hints
+        "hint.navigate":       Entry(en: "Navigate", hans: "移动", hant: "移動"),
+        "hint.paste":          Entry(en: "Paste", hans: "粘贴", hant: "貼上"),
+        "hint.plain":          Entry(en: "Plain", hans: "纯文本", hant: "純文字"),
+        "hint.preview":        Entry(en: "Preview", hans: "预览", hant: "預覽"),
+        "hint.close":          Entry(en: "Close", hans: "关闭", hant: "關閉"),
+        "footer.items":        Entry(en: "%d items", hans: "%d 条记录", hant: "%d 筆記錄"),
+
+        // Empty state
+        "empty.title":         Entry(en: "Nothing here yet", hans: "这里还空空如也", hant: "這裡還空空如也"),
+        "empty.subtitle":      Entry(en: "Copy something and it will appear here instantly.",
+                                      hans: "复制任何内容，都会立刻出现在这里。",
+                                      hant: "複製任何內容，都會立刻出現在這裡。"),
+        "empty.search":        Entry(en: "No results for “%@”", hans: "没有找到“%@”", hant: "沒有找到「%@」"),
+
+        // Preview overlay
+        "preview.createdAt":   Entry(en: "Copied at", hans: "复制于", hant: "複製於"),
+        "preview.lastUsed":    Entry(en: "Last used", hans: "最近使用", hant: "最近使用"),
+        "preview.source":      Entry(en: "Source", hans: "来源", hant: "來源"),
+        "preview.size":        Entry(en: "Size", hans: "大小", hant: "大小"),
+        "preview.dimensions":  Entry(en: "Dimensions", hans: "尺寸", hant: "尺寸"),
+
+        // Settings
+        "settings.title":      Entry(en: "Settings", hans: "设置", hant: "設定"),
+        "settings.general":    Entry(en: "General", hans: "通用", hant: "一般"),
+        "settings.hotkey":     Entry(en: "Hotkey", hans: "快捷键", hant: "快捷鍵"),
+        "settings.data":       Entry(en: "Data", hans: "数据", hant: "資料"),
+        "settings.about":      Entry(en: "About", hans: "关于", hant: "關於"),
+
+        "settings.language":   Entry(en: "Language", hans: "语言", hant: "語言"),
+        "language.system":     Entry(en: "Follow System", hans: "跟随系统", hant: "跟隨系統"),
+
+        "settings.appearance":         Entry(en: "Appearance", hans: "外观", hant: "外觀"),
+        "appearance.system":           Entry(en: "Auto", hans: "自动", hant: "自動"),
+        "appearance.light":            Entry(en: "Light", hans: "浅色", hant: "淺色"),
+        "appearance.dark":             Entry(en: "Dark", hans: "深色", hant: "深色"),
+
+        "settings.launchAtLogin":      Entry(en: "Launch at login", hans: "登录时启动", hant: "登入時啟動"),
+        "settings.historyLimit":       Entry(en: "History limit", hans: "历史上限", hant: "歷史上限"),
+        "settings.historyLimit.note":  Entry(en: "Pinned items are always kept.", hans: "固定的条目永远保留。", hant: "釘選的項目永遠保留。"),
+        "settings.autoPaste":          Entry(en: "Paste directly into the active app", hans: "直接粘贴到当前应用", hant: "直接貼上到目前的應用程式"),
+        "settings.autoPaste.note":     Entry(en: "Requires Accessibility permission.", hans: "需要辅助功能权限。", hant: "需要輔助使用權限。"),
+        "settings.autoPaste.granted":  Entry(en: "Permission granted", hans: "已授权", hant: "已授權"),
+        "settings.autoPaste.request":  Entry(en: "Grant Permission…", hans: "前往授权…", hant: "前往授權…"),
+        "settings.plainDefault":       Entry(en: "Always paste as plain text", hans: "总是以纯文本粘贴", hant: "總是以純文字貼上"),
+        "settings.sound":              Entry(en: "Play sound on copy", hans: "复制时播放音效", hant: "複製時播放音效"),
+        "settings.concealed":          Entry(en: "Ignore passwords & sensitive content", hans: "忽略密码等敏感内容", hant: "忽略密碼等敏感內容"),
+        "settings.concealed.note":     Entry(en: "Skips items marked as concealed by password managers.",
+                                             hans: "跳过密码管理器标记为隐藏的内容。",
+                                             hant: "跳過密碼管理器標記為隱藏的內容。"),
+
+        "hotkey.title":        Entry(en: "Open ClipVault panel", hans: "打开剪贴宝面板", hant: "開啟剪貼寶面板"),
+        "hotkey.record":       Entry(en: "Click, then press new shortcut", hans: "点击后按下新快捷键", hant: "點擊後按下新快捷鍵"),
+        "hotkey.recording":    Entry(en: "Press shortcut…", hans: "请按下快捷键…", hant: "請按下快捷鍵…"),
+        "hotkey.reset":        Entry(en: "Reset to ⇧⌘V", hans: "恢复默认 ⇧⌘V", hant: "恢復預設 ⇧⌘V"),
+        "hotkey.tip":          Entry(en: "Tip: ⌘1–⌘9 pastes the first nine items instantly.",
+                                     hans: "小技巧：⌘1–⌘9 可瞬间粘贴前九条记录。",
+                                     hant: "小技巧：⌘1–⌘9 可瞬間貼上前九筆記錄。"),
+
+        "data.usage":          Entry(en: "Storage used", hans: "已用存储", hant: "已用儲存空間"),
+        "data.openFolder":     Entry(en: "Open Data Folder", hans: "打开数据文件夹", hant: "開啟資料夾"),
+        "data.clear":          Entry(en: "Clear History…", hans: "清除历史…", hant: "清除歷史…"),
+        "data.clear.title":    Entry(en: "Clear clipboard history?", hans: "清除剪贴历史？", hant: "清除剪貼歷史？"),
+        "data.clear.message":  Entry(en: "This cannot be undone.", hans: "此操作无法撤销。", hant: "此操作無法復原。"),
+        "data.clear.unpinned": Entry(en: "Clear Unpinned", hans: "清除未固定", hant: "清除未釘選"),
+        "data.clear.all":      Entry(en: "Clear Everything", hans: "全部清除", hant: "全部清除"),
+        "data.cancel":         Entry(en: "Cancel", hans: "取消", hant: "取消"),
+
+        "about.version":       Entry(en: "Version %@", hans: "版本 %@", hant: "版本 %@"),
+        "about.universal":     Entry(en: "Universal — Apple Silicon & Intel", hans: "通用二进制 — Apple 芯片与 Intel", hant: "通用二進位 — Apple 晶片與 Intel"),
+        "about.running":       Entry(en: "Running natively on %@", hans: "正以 %@ 原生运行", hant: "正以 %@ 原生執行"),
+        "about.features":      Entry(en: "Unlimited history · Smart categories · Pinboard · Instant paste",
+                                     hans: "海量历史 · 智能分类 · 固定收藏 · 瞬间粘贴",
+                                     hant: "海量歷史 · 智慧分類 · 釘選收藏 · 瞬間貼上"),
+
+        // Accessibility alert
+        "ax.title":            Entry(en: "Enable direct paste", hans: "开启直接粘贴", hant: "開啟直接貼上"),
+        "ax.message":          Entry(en: "To paste directly into other apps, allow ClipVault under System Settings → Privacy & Security → Accessibility. Without it, items are still copied — just press ⌘V yourself.",
+                                     hans: "要直接粘贴到其他应用，请在「系统设置 → 隐私与安全性 → 辅助功能」中允许剪贴宝。未授权时内容仍会复制，只需自行按 ⌘V。",
+                                     hant: "要直接貼上到其他應用程式，請在「系統設定 → 隱私權與安全性 → 輔助使用」中允許剪貼寶。未授權時內容仍會複製，只需自行按 ⌘V。"),
+        "ax.open":             Entry(en: "Open System Settings", hans: "打开系统设置", hant: "打開系統設定"),
+        "ax.later":            Entry(en: "Later", hans: "稍后", hant: "稍後"),
+
+        // Toast
+        "toast.copied":        Entry(en: "Copied", hans: "已复制", hant: "已複製"),
+        "toast.pasted":        Entry(en: "Pasted", hans: "已粘贴", hant: "已貼上"),
+        "toast.deleted":       Entry(en: "Deleted", hans: "已删除", hant: "已刪除"),
+    ]
+}
+
+/// Global shorthand.
+func tr(_ key: String) -> String { L10n.shared.t(key) }
+func tr(_ key: String, _ args: CVarArg...) -> String {
+    String(format: L10n.shared.t(key), locale: L10n.shared.locale, arguments: args)
+}
