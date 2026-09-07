@@ -76,9 +76,9 @@ final class PasteService {
         do {
             try proc.run()
             proc.waitUntilExit()
-            NSLog("ClipVault AX repair: tccutil reset exit=\(proc.terminationStatus)")
+            Diag.note("AX repair: tccutil reset exit=\(proc.terminationStatus)")
         } catch {
-            NSLog("ClipVault AX repair: tccutil failed: \(error.localizedDescription)")
+            Diag.note("AX repair: tccutil failed: \(error.localizedDescription)")
         }
         requestAccessibility()
         openAccessibilitySettings()
@@ -105,7 +105,7 @@ final class PasteService {
     /// Sends ⌘V to the frontmost application.
     func sendPasteKeystroke() {
         guard isAccessibilityTrusted else {
-            NSLog("ClipVault paste: skipped ⌘V — Accessibility not trusted")
+            Diag.note("paste: skipped ⌘V — Accessibility not trusted")
             return
         }
         let src = CGEventSource(stateID: .combinedSessionState)

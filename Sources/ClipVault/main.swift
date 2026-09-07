@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Diagnostics for `Scripts/diagnose.sh` (unified log, process == "ClipVault").
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        NSLog("ClipVault \(appVersion) (\(build)) launched from \(Bundle.main.bundlePath) — Accessibility trusted: \(PasteService.shared.isAccessibilityTrusted)")
+        Diag.note("ClipVault \(appVersion) (\(build)) launched from \(Bundle.main.bundlePath) — Accessibility trusted: \(PasteService.shared.isAccessibilityTrusted)")
 
         statusBar = StatusBarController()
 

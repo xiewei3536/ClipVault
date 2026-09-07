@@ -8,8 +8,8 @@ plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist" 2>/dev
 plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist" 2>/dev/null | sed 's/^/build:   /'
 codesign -dvv "$APP" 2>&1 | grep -E "^(Authority|Signature|TeamIdentifier)" | sed 's/^/sig:     /'
 codesign -d -r- "$APP" 2>&1 | grep designated | sed 's/^/req:     /'
-echo; echo "== Last 60 min of ClipVault log (Accessibility status is logged at launch and on each paste) =="
-log show --last 60m --style compact --predicate 'process == "ClipVault"' 2>/dev/null | grep -v "^Timestamp" | tail -20
+echo; echo "== Last 60 min of ClipVault + Sparkle log (Accessibility status is logged at launch and on each paste) =="
+log show --last 60m --style compact --predicate 'subsystem == "com.clipvault.app" OR subsystem == "org.sparkle-project.Sparkle"' 2>/dev/null | grep -v "^Timestamp" | tail -30
 echo
 echo "If 'Accessibility trusted: false' although System Settings shows ClipVault enabled, the grant"
 echo "belongs to an older build. Fix: Settings → General → 'Repair Permission…' in ClipVault, or run:"

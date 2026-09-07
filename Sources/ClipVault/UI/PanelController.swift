@@ -246,7 +246,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
         guard Prefs.shared.autoPaste else { return }
         guard PasteService.shared.isAccessibilityTrusted else {
-            NSLog("ClipVault paste: Accessibility not trusted for \(Bundle.main.bundlePath) — showing guidance")
+            Diag.note("paste: Accessibility not trusted for \(Bundle.main.bundlePath) — showing guidance")
             showAccessibilityAlert()
             return
         }
@@ -257,6 +257,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         if NSApp.isActive, let target {
             yieldAndActivate(target)
         }
+        Diag.note("paste: sending ⌘V to \(target?.localizedName ?? "?")")
         PasteService.shared.sendPasteKeystrokeWhenReady()
     }
 
