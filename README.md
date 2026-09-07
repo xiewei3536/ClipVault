@@ -45,7 +45,7 @@ First launch:
 2. A 📋 icon appears in the menu bar. Press `⇧⌘V` to open the panel.
 3. To paste directly into other apps, allow ClipVault under **System Settings → Privacy & Security → Accessibility** when prompted. Without the permission items are still copied — just press `⌘V` yourself.
 
-> After updating to a new version you may need to re-grant the Accessibility permission (remove ClipVault from the list with **−**, then add it again) because the ad-hoc code signature changes between builds.
+> After updating to a new version you may need to re-grant the Accessibility permission (remove ClipVault from the list with **−**, then add it again) because the ad-hoc code signature changes between builds. In ClipVault, **Settings → General → Repair Permission…** does this for you in one click.
 
 ## ⌨️ Keyboard shortcuts
 

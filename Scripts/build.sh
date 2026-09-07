@@ -45,9 +45,20 @@ if [ -z "$SPARKLE_FW" ]; then
 fi
 cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
 
-echo "==> Ad-hoc code signing..."
-codesign --force --deep -s - "$APP/Contents/Frameworks/Sparkle.framework"
-codesign --force -s - "$APP"
+# Signing identity. A stable identity (self-signed is fine) keeps the designated
+# requirement constant across builds, so macOS Accessibility permission survives
+# updates. Ad-hoc ("-") changes every build and resets the permission.
+IDENTITY="${CODESIGN_IDENTITY:-ClipVault Developer}"
+if [ "$IDENTITY" != "-" ] && security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+  SIGN_ID="$IDENTITY"
+  echo "==> Code signing with identity: $IDENTITY"
+else
+  SIGN_ID="-"
+  echo "==> WARNING: signing identity '$IDENTITY' not found — using ad-hoc signature (Accessibility permission will reset on every update)"
+fi
+codesign --force --deep -s "$SIGN_ID" "$APP/Contents/Frameworks/Sparkle.framework"
+codesign --force -s "$SIGN_ID" "$APP"
+codesign -d -r- "$APP" 2>&1 | grep designated || true
 
 echo "==> Done: $APP"
 lipo -info "$APP/Contents/MacOS/$APP_NAME"

@@ -59,6 +59,31 @@ final class PasteService {
         NSWorkspace.shared.open(url)
     }
 
+    /// One-click fix for the "toggle is on but nothing works" state.
+    ///
+    /// macOS binds an Accessibility grant to the app's code signature. When the
+    /// binary changes (update / rebuild) the old record silently stops matching
+    /// while System Settings still shows it enabled. We clear our own record,
+    /// ask the system to register the *current* build (this re-adds ClipVault
+    /// to the list, switched off) and open the pane so the user just flips it.
+    func repairAccessibility() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.clipvault.app"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = ["reset", "Accessibility", bundleID]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            NSLog("ClipVault AX repair: tccutil reset exit=\(proc.terminationStatus)")
+        } catch {
+            NSLog("ClipVault AX repair: tccutil failed: \(error.localizedDescription)")
+        }
+        requestAccessibility()
+        openAccessibilitySettings()
+    }
+
     /// Waits until the user has released all physical modifier keys
     /// (⇧⌘ from the hotkey, ⌥ from ⌥⏎ …), then sends ⌘V. Otherwise the
     /// held modifiers would merge into the synthetic event and the target
@@ -79,7 +104,10 @@ final class PasteService {
 
     /// Sends ⌘V to the frontmost application.
     func sendPasteKeystroke() {
-        guard isAccessibilityTrusted else { return }
+        guard isAccessibilityTrusted else {
+            NSLog("ClipVault paste: skipped ⌘V — Accessibility not trusted")
+            return
+        }
         let src = CGEventSource(stateID: .combinedSessionState)
         let keyDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
         let keyUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)

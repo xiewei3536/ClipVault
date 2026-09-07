@@ -1,25 +1,30 @@
 #!/bin/bash
 # ClipVault release helper.
 #
-#   ./Scripts/release.sh 1.2.3           # bump version, commit, tag & push → GitHub Actions builds and publishes
-#   ./Scripts/release.sh 1.2.3 --local   # additionally build, package and publish the release from this machine
+#   ./Scripts/release.sh 1.2.3           # bump, commit, tag & push → GitHub Actions builds and publishes
+#   ./Scripts/release.sh 1.2.3 --local   # additionally build, package and publish from this machine
 #
-# The --local path needs `gh` authenticated and the Sparkle key in the login Keychain.
+# The build number is derived from the release commit's author date, so the CI build
+# and a --local build of the same tag are identical in version terms.
 set -euo pipefail
-
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="${1:?usage: release.sh <version> [--local]}"
 MODE="${2:-ci}"
-BUILD="$(date +%Y%m%d%H%M)"
 
-echo "==> Bumping version to $VERSION ($BUILD)..."
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Working tree is dirty — commit or stash first." >&2
+  exit 1
+fi
+
+NOW="$(date +%s)"
+BUILD="$(date -u -r "$NOW" +%Y%m%d%H%M)"
+echo "==> Version $VERSION, build $BUILD"
 plutil -replace CFBundleShortVersionString -string "$VERSION" Resources/Info.plist
 plutil -replace CFBundleVersion -string "$BUILD" Resources/Info.plist
-
 git add Resources/Info.plist
-git commit -m "Release $VERSION" || true
+GIT_AUTHOR_DATE="@$NOW" GIT_COMMITTER_DATE="@$NOW" git commit -m "Release $VERSION"
 git tag "v$VERSION"
 
 if [ "$MODE" = "--local" ]; then

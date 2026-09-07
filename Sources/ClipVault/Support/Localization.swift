@@ -243,11 +243,15 @@ final class L10n: ObservableObject {
 
         // Accessibility alert
         "ax.title":            Entry(en: "Enable direct paste", hans: "开启直接粘贴", hant: "開啟直接貼上"),
-        "ax.message":          Entry(en: "To paste directly into other apps, allow ClipVault under System Settings → Privacy & Security → Accessibility. Without it, items are still copied — just press ⌘V yourself.",
-                                     hans: "要直接粘贴到其他应用，请在「系统设置 → 隐私与安全性 → 辅助功能」中允许剪贴宝。未授权时内容仍会复制，只需自行按 ⌘V。",
-                                     hant: "要直接貼上到其他應用程式，請在「系統設定 → 隱私權與安全性 → 輔助使用」中允許剪貼寶。未授權時內容仍會複製，只需自行按 ⌘V。"),
+        "ax.message":          Entry(en: "Direct paste needs the Accessibility permission. Click “Open System Settings”, then turn on ClipVault in the list.\n\nIf ClipVault already appears enabled there but pasting still fails, that grant belongs to a previous build of the app (macOS ties it to the code signature). ClipVault clears the stale record for you — just switch it on once more.\n\nWithout the permission items are still copied; press ⌘V yourself.",
+                                     hans: "直接粘贴需要「辅助功能」权限。点击「打开系统设置」，然后在列表中开启剪贴宝。\n\n如果列表中剪贴宝已显示为开启却仍无法粘贴，那是旧版本残留的授权记录（macOS 会把授权绑定到 App 签名）。剪贴宝会自动清除旧记录，请再开启一次即可。\n\n未授权时内容仍会复制，自行按 ⌘V 即可。",
+                                     hant: "直接貼上需要「輔助使用」權限。按下「打開系統設定」，然後在清單中開啟剪貼寶。\n\n如果清單中剪貼寶已顯示為開啟卻仍無法貼上，那是舊版本殘留的授權記錄（macOS 會把授權綁定到 App 簽章）。剪貼寶會自動清除舊記錄，請再開啟一次即可。\n\n未授權時內容仍會複製，自行按 ⌘V 即可。"),
         "ax.open":             Entry(en: "Open System Settings", hans: "打开系统设置", hant: "打開系統設定"),
         "ax.later":            Entry(en: "Later", hans: "稍后", hant: "稍後"),
+        "settings.autoPaste.repair":    Entry(en: "Repair Permission…", hans: "修复授权…", hant: "修復授權…"),
+        "settings.autoPaste.staleNote": Entry(en: "Shown as enabled in System Settings but not working? Click Repair — that grant belongs to an older build.",
+                                             hans: "系统设置里显示已开启却无效？点击「修复授权」— 该记录属于旧版本。",
+                                             hant: "系統設定裡顯示已開啟卻無效？點擊「修復授權」— 該記錄屬於舊版本。"),
 
         // Updates
         "update.check":        Entry(en: "Check for Updates…", hans: "检查更新…", hant: "檢查更新…"),

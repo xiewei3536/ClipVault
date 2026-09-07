@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         NSApp.appearance = Prefs.shared.appearance.nsAppearance
 
+        // Diagnostics for `Scripts/diagnose.sh` (unified log, process == "ClipVault").
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        NSLog("ClipVault \(appVersion) (\(build)) launched from \(Bundle.main.bundlePath) — Accessibility trusted: \(PasteService.shared.isAccessibilityTrusted)")
+
         statusBar = StatusBarController()
 
         ClipboardMonitor.shared.start()
@@ -97,12 +101,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             hash: HistoryStore.hash(of: "clipvault.welcome"))
         HistoryStore.shared.ingest(item)
     }
-}
-
-// Diagnostic: `ClipVault --check-ax` prints the Accessibility trust state.
-if CommandLine.arguments.contains("--check-ax") {
-    print("AXIsProcessTrusted = \(AXIsProcessTrusted())")
-    exit(0)
 }
 
 let app = NSApplication.shared

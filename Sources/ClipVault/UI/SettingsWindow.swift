@@ -242,7 +242,10 @@ struct GeneralSettingsView: View {
 
             SectionHeader(text: tr("action.paste"))
             SettingsCard {
-                SettingRow(title: tr("settings.autoPaste"), note: tr("settings.autoPaste.note")) {
+                SettingRow(title: tr("settings.autoPaste"),
+                           note: (prefs.autoPaste && !axTrusted)
+                               ? tr("settings.autoPaste.note") + " " + tr("settings.autoPaste.staleNote")
+                               : tr("settings.autoPaste.note")) {
                     HStack(spacing: 10) {
                         if prefs.autoPaste {
                             if axTrusted {
@@ -253,9 +256,8 @@ struct GeneralSettingsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             } else {
-                                Button(tr("settings.autoPaste.request")) {
-                                    PasteService.shared.requestAccessibility()
-                                    PasteService.shared.openAccessibilitySettings()
+                                Button(tr("settings.autoPaste.repair")) {
+                                    PasteService.shared.repairAccessibility()
                                 }
                                 .font(.system(size: 11))
                             }

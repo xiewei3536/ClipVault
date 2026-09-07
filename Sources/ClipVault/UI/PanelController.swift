@@ -246,6 +246,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
         guard Prefs.shared.autoPaste else { return }
         guard PasteService.shared.isAccessibilityTrusted else {
+            NSLog("ClipVault paste: Accessibility not trusted for \(Bundle.main.bundlePath) — showing guidance")
             showAccessibilityAlert()
             return
         }
@@ -331,8 +332,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             alert.addButton(withTitle: tr("ax.later"))
             alert.alertStyle = .informational
             if alert.runModal() == .alertFirstButtonReturn {
-                PasteService.shared.requestAccessibility()
-                PasteService.shared.openAccessibilitySettings()
+                // Clears any stale grant from a previous build, re-registers this
+                // build with the system and opens the Accessibility pane.
+                PasteService.shared.repairAccessibility()
             }
         }
     }
