@@ -41,11 +41,11 @@ Download the latest `ClipVault-x.y.z.dmg` from [**Releases**](https://github.com
 
 First launch:
 
-1. The app is ad-hoc signed — right-click **ClipVault.app** → **Open** the first time (Gatekeeper).
+1. The app is not notarized by Apple — right-click **ClipVault.app** → **Open** the first time (Gatekeeper).
 2. A 📋 icon appears in the menu bar. Press `⇧⌘V` to open the panel.
 3. To paste directly into other apps, allow ClipVault under **System Settings → Privacy & Security → Accessibility** when prompted. Without the permission items are still copied — just press `⌘V` yourself.
 
-> After updating to a new version you may need to re-grant the Accessibility permission (remove ClipVault from the list with **−**, then add it again) because the ad-hoc code signature changes between builds. In ClipVault, **Settings → General → Repair Permission…** does this for you in one click.
+> Since 1.0.3 the app is signed with a stable identity, so the Accessibility permission survives updates. If you upgraded from 1.0.2, or the toggle shows enabled but pasting does not work, use **Settings → General → Repair Permission…** once and switch ClipVault on again.
 
 ## ⌨️ Keyboard shortcuts
 
