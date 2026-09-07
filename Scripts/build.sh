@@ -50,15 +50,20 @@ cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
 # updates. Ad-hoc ("-") changes every build and resets the permission.
 IDENTITY="${CODESIGN_IDENTITY:-ClipVault Developer}"
 if [ "$IDENTITY" != "-" ] && security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
-  SIGN_ID="$IDENTITY"
-  echo "==> Code signing with identity: $IDENTITY"
+  CERT_SHA1="$(security find-certificate -c "$IDENTITY" -Z 2>/dev/null | awk '/^SHA-1 hash:/{print $3}' | head -1)"
+  # Pin the designated requirement to the certificate, so local and CI builds (and
+  # any codesign version) produce the exact requirement that TCC stores.
+  REQ="=designated => identifier \"com.clipvault.app\" and certificate root = H\"$CERT_SHA1\""
+  echo "==> Code signing with identity: $IDENTITY (certificate $CERT_SHA1)"
+  codesign --force --deep -s "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework"
+  codesign --force -s "$IDENTITY" -r "$REQ" "$APP"
 else
-  SIGN_ID="-"
   echo "==> WARNING: signing identity '$IDENTITY' not found — using ad-hoc signature (Accessibility permission will reset on every update)"
+  codesign --force --deep -s - "$APP/Contents/Frameworks/Sparkle.framework"
+  codesign --force -s - "$APP"
 fi
-codesign --force --deep -s "$SIGN_ID" "$APP/Contents/Frameworks/Sparkle.framework"
-codesign --force -s "$SIGN_ID" "$APP"
 codesign -d -r- "$APP" 2>&1 | grep designated || true
+codesign --verify --verbose=2 "$APP" 2>&1 | tail -2
 
 echo "==> Done: $APP"
 lipo -info "$APP/Contents/MacOS/$APP_NAME"
