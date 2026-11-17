@@ -2,45 +2,6 @@ import AppKit
 import SwiftUI
 import Combine
 
-// MARK: - Filters & sections
-
-enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all, text, image, link, file, color, pinned
-    var id: String { rawValue }
-
-    var label: String { tr("filter.\(rawValue)") }
-
-    var symbol: String {
-        switch self {
-        case .all:    return "square.grid.2x2"
-        case .text:   return "text.alignleft"
-        case .image:  return "photo"
-        case .link:   return "link"
-        case .file:   return "doc"
-        case .color:  return "paintpalette"
-        case .pinned: return "pin"
-        }
-    }
-
-    func matches(_ item: ClipItem) -> Bool {
-        switch self {
-        case .all:    return true
-        case .text:   return item.kind == .text || item.kind == .richText
-        case .image:  return item.kind == .image
-        case .link:   return item.kind == .link
-        case .file:   return item.kind == .file
-        case .color:  return item.kind == .color
-        case .pinned: return item.isPinned
-        }
-    }
-}
-
-struct HistorySection: Identifiable {
-    let id: String
-    let title: String
-    let items: [ClipItem]
-}
-
 // MARK: - Panel window
 
 final class KeyablePanel: NSPanel {
@@ -53,10 +14,10 @@ final class KeyablePanel: NSPanel {
 final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = PanelController()
 
-    static let panelSize = NSSize(width: 780, height: 540)
+    static let panelSize = NSSize(width: 800, height: 600)
 
-    @Published var searchText: String = "" { didSet { ensureSelection() } }
-    @Published var filter: HistoryFilter = .all { didSet { ensureSelection() } }
+    @Published var searchText: String = "" { didSet { rebuildResults() } }
+    @Published var filter: HistoryFilter = .all { didSet { rebuildResults() } }
     @Published var selectedID: UUID?
     @Published var previewItem: ClipItem?
     @Published var toast: String?
@@ -70,46 +31,55 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     private var previousApp: NSRunningApplication?
     private var toastWork: DispatchWorkItem?
     private var isHidingForPaste = false
+    private let store: HistoryStore
+    private var subscriptions = Set<AnyCancellable>()
+    private var searchIndex = HistorySearchIndex()
+    private var sourceItems: [ClipItem] = []
+    @Published private(set) var filteredItems: [ClipItem] = []
+    @Published private(set) var sections: [HistorySection] = []
+    private(set) var flatItems: [ClipItem] = []
+    private(set) var filterCounts: [HistoryFilter: Int] = [:]
+    private var quickIndexes: [UUID: Int] = [:]
+
+    init(store: HistoryStore = .shared) {
+        self.store = store
+        super.init()
+        store.$items.sink { [weak self] items in
+            guard let self else { return }
+            self.sourceItems = items
+            self.searchIndex.update(items)
+            self.rebuildResults()
+        }.store(in: &subscriptions)
+        L10n.shared.$language.dropFirst().sink { [weak self] _ in
+            // @Published emits before the preference changes.
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.searchIndex.update(self.sourceItems)
+                self.rebuildResults()
+            }
+        }.store(in: &subscriptions)
+    }
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
     // MARK: - Derived data
 
-    var filteredItems: [ClipItem] {
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return HistoryStore.shared.items.filter { item in
-            filter.matches(item) && (q.isEmpty || item.searchableText.contains(q))
+    private func rebuildResults() {
+        let matched = searchIndex.matching(sourceItems, query: searchText)
+        filterCounts = Dictionary(uniqueKeysWithValues: HistoryFilter.allCases.map { f in
+            (f, matched.lazy.filter { f.matches($0) }.count)
+        })
+        let filtered = matched.filter { filter.matches($0) }
+        let grouped = HistoryGrouping.sections(for: filtered, filter: filter, now: now)
+        flatItems = grouped.flatMap(\.items)
+        quickIndexes = Dictionary(uniqueKeysWithValues: flatItems.prefix(9).enumerated().map { ($0.element.id, $0.offset + 1) })
+        filteredItems = filtered
+        sections = grouped
+        ensureSelection()
+        if let preview = previewItem {
+            previewItem = flatItems.first { $0.id == preview.id }
         }
     }
-
-    var sections: [HistorySection] {
-        let all = filteredItems
-        if filter == .pinned {
-            return all.isEmpty ? [] : [HistorySection(id: "pinned", title: tr("section.pinned"), items: all)]
-        }
-        var result: [HistorySection] = []
-        let pinned = all.filter(\.isPinned)
-        if !pinned.isEmpty {
-            result.append(HistorySection(id: "pinned", title: tr("section.pinned"), items: pinned))
-        }
-        let cal = Calendar.current
-        let reference = Date()
-        var today: [ClipItem] = [], yesterday: [ClipItem] = [], week: [ClipItem] = [], earlier: [ClipItem] = []
-        for item in all where !item.isPinned {
-            let d = item.lastUsedAt
-            if cal.isDateInToday(d) { today.append(item) }
-            else if cal.isDateInYesterday(d) { yesterday.append(item) }
-            else if d > reference.addingTimeInterval(-7 * 86400) { week.append(item) }
-            else { earlier.append(item) }
-        }
-        if !today.isEmpty { result.append(HistorySection(id: "today", title: tr("section.today"), items: today)) }
-        if !yesterday.isEmpty { result.append(HistorySection(id: "yesterday", title: tr("section.yesterday"), items: yesterday)) }
-        if !week.isEmpty { result.append(HistorySection(id: "week", title: tr("section.thisWeek"), items: week)) }
-        if !earlier.isEmpty { result.append(HistorySection(id: "earlier", title: tr("section.earlier"), items: earlier)) }
-        return result
-    }
-
-    var flatItems: [ClipItem] { sections.flatMap(\.items) }
 
     var selectedItem: ClipItem? {
         flatItems.first { $0.id == selectedID }
@@ -123,8 +93,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Index badge (⌘1–⌘9) for the first nine visible items.
     func quickIndex(of item: ClipItem) -> Int? {
-        guard let idx = flatItems.prefix(9).firstIndex(where: { $0.id == item.id }) else { return nil }
-        return idx + 1
+        quickIndexes[item.id]
     }
 
     // MARK: - Show / hide
@@ -144,7 +113,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         filter = .all
         previewItem = nil
         now = Date()
-        ensureSelection()
+        rebuildResults()
         selectedID = flatItems.first?.id
         searchFocusToken += 1
 
@@ -153,7 +122,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
+            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
             panel.animator().alphaValue = 1
         }
 
@@ -173,6 +142,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         removeKeyMonitor()
         stopNowTimer()
         previewItem = nil
+        toastWork?.cancel()
         toast = nil
         panel.orderOut(nil)
         // Only hand focus back if we actually became the active app
@@ -202,7 +172,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
         let root = HistoryPanelView()
             .environmentObject(self)
-            .environmentObject(HistoryStore.shared)
+            .environmentObject(store)
             .environmentObject(Prefs.shared)
             .environmentObject(L10n.shared)
         p.contentView = NSHostingView(rootView: root)
@@ -236,7 +206,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     func paste(_ item: ClipItem, plainOverride: Bool? = nil) {
         let plain = plainOverride ?? Prefs.shared.plainTextByDefault
-        PasteService.shared.copyToPasteboard(item, plainText: plain)
+        guard PasteService.shared.copyToPasteboard(item, plainText: plain, store: store) else {
+            flashToast(tr("toast.unavailable"))
+            return
+        }
+        let clipboardVersion = NSPasteboard.general.changeCount
         if Prefs.shared.playSound { NSSound(named: "Pop")?.play() }
 
         let target = previousApp
@@ -258,7 +232,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             yieldAndActivate(target)
         }
         Diag.note("paste: sending ⌘V to \(target?.localizedName ?? "?")")
-        PasteService.shared.sendPasteKeystrokeWhenReady()
+        PasteService.shared.sendPasteKeystrokeWhenReady(to: target, clipboardVersion: clipboardVersion)
     }
 
     private func yieldAndActivate(_ app: NSRunningApplication?) {
@@ -271,13 +245,16 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Copies without closing the panel (hover button).
     func copyOnly(_ item: ClipItem) {
-        PasteService.shared.copyToPasteboard(item, plainText: false)
+        guard PasteService.shared.copyToPasteboard(item, plainText: false, store: store) else {
+            flashToast(tr("toast.unavailable"))
+            return
+        }
         if Prefs.shared.playSound { NSSound(named: "Pop")?.play() }
         flashToast(tr("toast.copied"))
     }
 
     func togglePin(_ item: ClipItem) {
-        HistoryStore.shared.togglePin(item)
+        store.togglePin(item)
         ensureSelection()
     }
 
@@ -289,7 +266,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             selectedID = next?.id
         }
         if previewItem?.id == item.id { previewItem = nil }
-        HistoryStore.shared.delete(item)
+        store.delete(item)
         ensureSelection()
     }
 
@@ -356,7 +333,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // Let the input method confirm/cancel candidates and navigate marked text.
+        if let editor = panel?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+        if [125, 126].contains(event.keyCode), !flags.isEmpty { return false }
 
         switch event.keyCode {
         case 53: // Esc
@@ -368,11 +348,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case 126: moveSelection(by: -1); return true  // ↑
         case 36, 76: // Return / Enter
             if let item = selectedItem {
-                paste(item, plainOverride: flags.contains(.option) ? !Prefs.shared.plainTextByDefault : nil)
+                paste(item, plainOverride: flags.contains(.option) ? true : nil)
             }
             return true
         case 49: // Space → preview (only when not typing in search)
-            if searchText.isEmpty {
+            if searchText.isEmpty || previewItem != nil {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { togglePreview() }
                 return true
             }
@@ -402,6 +382,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
                 SettingsWindowController.shared.show()
                 return true
             case "f":
+                previewItem = nil
                 searchFocusToken += 1
                 return true
             default:
@@ -417,6 +398,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         stopNowTimer()
         nowTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.now = Date()
+            self?.rebuildResults()
         }
     }
 

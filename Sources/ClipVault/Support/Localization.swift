@@ -31,7 +31,7 @@ final class L10n: ObservableObject {
 
     @Published var language: AppLanguage {
         didSet {
-            UserDefaults.standard.set(language.rawValue, forKey: Self.defaultsKey)
+            AppEnvironment.defaults.set(language.rawValue, forKey: Self.defaultsKey)
             rebuildFormatters()
         }
     }
@@ -41,7 +41,7 @@ final class L10n: ObservableObject {
     private(set) var timeFormatter = DateFormatter()
 
     private init() {
-        let saved = UserDefaults.standard.string(forKey: Self.defaultsKey)
+        let saved = AppEnvironment.defaults.string(forKey: Self.defaultsKey)
         language = AppLanguage(rawValue: saved ?? "") ?? .system
         rebuildFormatters()
     }
@@ -114,6 +114,25 @@ final class L10n: ObservableObject {
     struct Entry { let en: String; let hans: String; let hant: String }
 
     private static let table: [String: Entry] = [
+        // Capture controls, safe persistence, and refined panel states
+        "panel.subtitle": Entry(en: "On-device. Always within reach.", hans: "只在本机，随手即得。", hant: "只在本機，隨手即得。"),
+        "capture.active": Entry(en: "Capturing", hans: "正在记录", hant: "正在記錄"),
+        "capture.paused": Entry(en: "Capture paused", hans: "已暂停记录", hant: "已暫停記錄"),
+        "capture.pause": Entry(en: "Pause capture", hans: "暂停记录", hant: "暫停記錄"),
+        "capture.resume": Entry(en: "Resume capture", hans: "继续记录", hant: "繼續記錄"),
+        "capture.note": Entry(en: "New copies are not saved while paused. Your existing history stays available.", hans: "暂停期间不会保存新复制的内容，已有历史仍可使用。", hant: "暫停期間不會儲存新複製的內容，既有歷史仍可使用。"),
+        "search.clear": Entry(en: "Clear search", hans: "清除搜索", hant: "清除搜尋"),
+        "search.reset": Entry(en: "Show all history", hans: "显示全部历史", hant: "顯示全部歷史"),
+        "empty.results": Entry(en: "No matching clips", hans: "没有找到匹配内容", hant: "找不到符合的內容"),
+        "empty.filter": Entry(en: "Nothing here yet", hans: "此分类还没有内容", hant: "此分類還沒有內容"),
+        "empty.filter.note": Entry(en: "Try another category, or copy something new to get started.", hans: "试试其他分类，或复制新内容开始记录。", hant: "試試其他分類，或複製新內容開始記錄。"),
+        "hotkey.conflict": Entry(en: "This shortcut is unavailable. Choose another combination.", hans: "此快捷键无法注册，请选择其他组合。", hant: "此快捷鍵無法註冊，請選擇其他組合。"),
+        "menu.more": Entry(en: "More actions", hans: "更多操作", hant: "更多操作"),
+        "toast.unavailable": Entry(en: "Content is unavailable. Your clipboard was not replaced.", hans: "内容已无法读取，未替换当前剪贴板。", hant: "內容已無法讀取，未替換目前剪貼簿。"),
+        "storage.failed": Entry(en: "History could not be saved. Check free disk space and folder permissions.", hans: "无法保存历史，请检查磁盘空间与文件夹权限。", hant: "無法儲存歷史，請檢查磁碟空間與資料夾權限。"),
+        "storage.recovered": Entry(en: "History was recovered from its local backup.", hans: "已从本机备份恢复历史记录。", hant: "已從本機備份復原歷史記錄。"),
+        "storage.unreadable": Entry(en: "History files could not be read and were left untouched. New clips stay in memory only; open the data folder in Settings before quitting.", hans: "历史文件无法读取，已保留原文件。新内容仅暂存在内存；退出前请在设置中打开数据文件夹检查。", hant: "歷史檔案無法讀取，已保留原檔。新內容僅暫存在記憶體；結束前請在設定中開啟資料夾檢查。"),
+
         // General
         "app.name":            Entry(en: "ClipVault", hans: "剪贴宝", hant: "剪貼寶"),
         "app.tagline":         Entry(en: "Your clipboard, remembered beautifully.",

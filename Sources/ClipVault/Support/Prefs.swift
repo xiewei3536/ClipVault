@@ -27,10 +27,16 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 /// User preferences, persisted in UserDefaults.
 final class Prefs: ObservableObject {
     static let shared = Prefs()
-    private let d = UserDefaults.standard
+    private let d = AppEnvironment.defaults
 
     @Published var historyLimit: Int {
-        didSet { d.set(historyLimit, forKey: "historyLimit") }
+        didSet {
+            d.set(historyLimit, forKey: "historyLimit")
+            HistoryStore.shared.applyHistoryLimit()
+        }
+    }
+    @Published var capturePaused: Bool {
+        didSet { d.set(capturePaused, forKey: "capturePaused") }
     }
     @Published var autoPaste: Bool {
         didSet { d.set(autoPaste, forKey: "autoPaste") }
@@ -64,14 +70,17 @@ final class Prefs: ObservableObject {
     }
 
     private init() {
-        historyLimit = d.object(forKey: "historyLimit") as? Int ?? 500
+        historyLimit = min(10000, max(10, d.object(forKey: "historyLimit") as? Int ?? 500))
+        capturePaused = d.bool(forKey: "capturePaused")
         autoPaste = d.object(forKey: "autoPaste") as? Bool ?? true
         plainTextByDefault = d.object(forKey: "plainTextByDefault") as? Bool ?? false
         playSound = d.object(forKey: "playSound") as? Bool ?? false
         ignoreConcealed = d.object(forKey: "ignoreConcealed") as? Bool ?? true
         appearance = AppAppearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
-        hotkeyKeyCode = UInt32(d.object(forKey: "hotkeyKeyCode") as? Int ?? kVK_ANSI_V)
-        hotkeyModifiers = UInt32(d.object(forKey: "hotkeyModifiers") as? Int ?? (cmdKey | shiftKey))
+        let hotkey = KeyCodeHelper.validatedHotkey(keyCode: d.object(forKey: "hotkeyKeyCode") as? Int,
+                                                   modifiers: d.object(forKey: "hotkeyModifiers") as? Int)
+        hotkeyKeyCode = hotkey.keyCode
+        hotkeyModifiers = hotkey.modifiers
         launchAtLogin = d.object(forKey: "launchAtLogin") as? Bool ?? false
     }
 
@@ -97,6 +106,23 @@ final class Prefs: ObservableObject {
 // MARK: - Key code helpers
 
 enum KeyCodeHelper {
+    static func isFunctionKey(_ code: UInt32) -> Bool {
+        [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+         kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
+            .contains(Int(code))
+    }
+
+    /// Corrupt defaults must not crash UInt32 conversion or register an ordinary
+    /// unmodified typing key as a system-wide shortcut.
+    static func validatedHotkey(keyCode: Int?, modifiers: Int?) -> (keyCode: UInt32, modifiers: UInt32) {
+        let fallback = (UInt32(kVK_ANSI_V), UInt32(cmdKey | shiftKey))
+        guard let code = keyCode, (0...127).contains(code),
+              let raw = modifiers, let mods = UInt32(exactly: raw) else { return fallback }
+        let allowed = mods & UInt32(cmdKey | controlKey | optionKey | shiftKey)
+        guard allowed & UInt32(cmdKey | controlKey | optionKey) != 0 || isFunctionKey(UInt32(code)) else { return fallback }
+        return (UInt32(code), allowed)
+    }
+
     static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
         var mods: UInt32 = 0
         if flags.contains(.command) { mods |= UInt32(cmdKey) }

@@ -9,6 +9,11 @@ enum Theme {
         LinearGradient(colors: [accent, accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    static func panelBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.075, green: 0.085, blue: 0.12)
+                        : Color(red: 0.985, green: 0.985, blue: 0.995)
+    }
+
     static func kindColor(_ kind: ClipKind) -> Color {
         switch kind {
         case .text:     return Color(red: 0.25, green: 0.52, blue: 0.96)
@@ -74,7 +79,7 @@ struct HintPair: View {
             KeyCap(text: key)
             Text(label)
                 .font(.system(size: 10.5))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
     }
 }

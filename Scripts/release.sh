@@ -11,7 +11,23 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="${1:?usage: release.sh <version> [--local]}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Version must have the form x.y.z" >&2
+  exit 1
+fi
 MODE="${2:-ci}"
+case "$MODE" in
+  ci|--local) ;;
+  *) echo "Unknown release mode: $MODE" >&2; exit 1 ;;
+esac
+if [ "$MODE" = "--local" ] && { [ -z "${CODESIGN_IDENTITY:-}" ] || [ "$CODESIGN_IDENTITY" = "-" ]; }; then
+  echo "Local releases require an explicit stable CODESIGN_IDENTITY; use the default CI release to avoid local Keychain prompts." >&2
+  exit 1
+fi
+if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+  echo "Tag v$VERSION already exists" >&2
+  exit 1
+fi
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "Working tree is dirty — commit or stash first." >&2
@@ -28,14 +44,15 @@ GIT_AUTHOR_DATE="@$NOW" GIT_COMMITTER_DATE="@$NOW" git commit -m "Release $VERSI
 git tag "v$VERSION"
 
 if [ "$MODE" = "--local" ]; then
+  ./Scripts/check.sh --snapshots
   ./Scripts/build.sh
   ./Scripts/make_dmg.sh
   ./Scripts/gen_appcast.sh
-  git push origin HEAD --tags
+  git push --atomic origin HEAD "v$VERSION"
   echo "==> Creating GitHub release v$VERSION ..."
   gh release create "v$VERSION" "dist/ClipVault-$VERSION.dmg" dist/appcast.xml \
     --title "ClipVault $VERSION" --generate-notes
 else
-  git push origin HEAD --tags
+  git push --atomic origin HEAD "v$VERSION"
   echo "==> Tag v$VERSION pushed — GitHub Actions will build and publish the release."
 fi

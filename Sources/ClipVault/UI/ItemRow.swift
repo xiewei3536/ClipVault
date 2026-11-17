@@ -29,6 +29,45 @@ struct ItemRow: View {
     private var isSelected: Bool { controller.selectedID == item.id }
 
     var body: some View {
+        interactiveRow
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(item.kind.localizedName + ": " + String(item.previewText.prefix(200)))
+            .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            .accessibilityAction(named: Text(tr("action.paste"))) { controller.paste(item) }
+            .accessibilityAction(named: Text(tr("action.copy"))) { controller.copyOnly(item) }
+            .accessibilityAction(named: Text(tr("action.preview"))) {
+                controller.selectedID = item.id
+                controller.previewItem = item
+            }
+            .accessibilityAction(named: Text(tr(item.isPinned ? "action.unpin" : "action.pin"))) {
+                controller.togglePin(item)
+            }
+    }
+
+    private var interactiveRow: some View {
+        rowContent
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Theme.accent.opacity(0.13) : (hovering ? Color.primary.opacity(0.05) : .clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? Theme.accent.opacity(0.4) : .clear, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .onHover { h in
+                hovering = h
+                if h { controller.selectedID = item.id }
+            }
+            .onTapGesture { controller.paste(item) }
+            .contextMenu { contextMenuItems }
+            .onDrag { dragProvider() }
+            .help(tooltip)
+    }
+
+    private var rowContent: some View {
         HStack(alignment: .center, spacing: 12) {
             kindBadge
 
@@ -40,25 +79,6 @@ struct ItemRow: View {
 
             trailing
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? Theme.accent.opacity(0.13) : (hovering ? Color.primary.opacity(0.05) : .clear))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isSelected ? Theme.accent.opacity(0.4) : .clear, lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onHover { h in
-            hovering = h
-            if h { controller.selectedID = item.id }
-        }
-        .onTapGesture { controller.paste(item) }
-        .contextMenu { contextMenuItems }
-        .onDrag { dragProvider() }
-        .help(tooltip)
     }
 
     // MARK: - Pieces
@@ -118,7 +138,7 @@ struct ItemRow: View {
                 .font(.system(size: 13, weight: .medium, design: .monospaced))
                 .lineLimit(1)
         default:
-            Text(item.previewText.trimmingCharacters(in: .whitespacesAndNewlines))
+            Text(String(item.previewText.prefix(500)).trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(.system(size: 13))
                 .lineLimit(2)
         }
@@ -172,43 +192,50 @@ struct ItemRow: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if hovering {
-            HStack(spacing: 5) {
-                Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                    controller.selectedID = item.id
-                    controller.previewItem = item
-                } } label: {
-                    Image(systemName: "eye").rowActionStyle()
-                }
-                .buttonStyle(.plain)
-                .help(tr("action.preview"))
+        HStack(spacing: 8) {
+            if hovering {
+                HStack(spacing: 5) {
+                    Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        controller.selectedID = item.id
+                        controller.previewItem = item
+                    } } label: {
+                        Image(systemName: "eye").rowActionStyle()
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("action.preview"))
+                    .accessibilityLabel(tr("action.preview"))
 
-                Button { controller.copyOnly(item) } label: {
-                    Image(systemName: "doc.on.doc").rowActionStyle()
-                }
-                .buttonStyle(.plain)
-                .help(tr("action.copy"))
+                    Button { controller.copyOnly(item) } label: {
+                        Image(systemName: "doc.on.doc").rowActionStyle()
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("action.copy"))
+                    .accessibilityLabel(tr("action.copy"))
 
-                Button { controller.togglePin(item) } label: {
-                    Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                        .rowActionStyle(color: item.isPinned ? Theme.accent : .secondary)
-                }
-                .buttonStyle(.plain)
-                .help(item.isPinned ? tr("action.unpin") : tr("action.pin"))
+                    Button { controller.togglePin(item) } label: {
+                        Image(systemName: item.isPinned ? "pin.slash" : "pin")
+                            .rowActionStyle(color: item.isPinned ? Theme.accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(item.isPinned ? tr("action.unpin") : tr("action.pin"))
+                    .accessibilityLabel(tr(item.isPinned ? "action.unpin" : "action.pin"))
 
-                Button { controller.delete(item) } label: {
-                    Image(systemName: "trash").rowActionStyle(color: .red.opacity(0.85))
+                    Button { controller.delete(item) } label: {
+                        Image(systemName: "trash").rowActionStyle(color: .red.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("action.delete"))
+                    .accessibilityLabel(tr("action.delete"))
                 }
-                .buttonStyle(.plain)
-                .help(tr("action.delete"))
             }
-        } else if let n = controller.quickIndex(of: item) {
-            Text("⌘\(n)")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(Color.primary.opacity(0.05)))
+            if let n = controller.quickIndex(of: item) {
+                Text("⌘\(n)")
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.05)))
+            }
         }
     }
 

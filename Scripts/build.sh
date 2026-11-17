@@ -10,6 +10,21 @@ APP_NAME="ClipVault"
 DIST="$ROOT/dist"
 APP="$DIST/$APP_NAME.app"
 
+# Development builds must not unexpectedly request access to a private key.
+# Release signing is explicit; never silently downgrade a requested identity.
+IDENTITY="${CODESIGN_IDENTITY:--}"
+if [ "$IDENTITY" != "-" ]; then
+  if ! security find-identity -p codesigning 2>/dev/null | grep -Fq "\"$IDENTITY\""; then
+    echo "Signing identity '$IDENTITY' not found. Use CODESIGN_IDENTITY=- for development only." >&2
+    exit 1
+  fi
+  CERT_SHA1="$(security find-certificate -c "$IDENTITY" -Z 2>/dev/null | awk '/^SHA-1 hash:/{print $3}' | head -1)"
+  if [[ ! "$CERT_SHA1" =~ ^[[:xdigit:]]{40}$ ]]; then
+    echo "Could not resolve the certificate for '$IDENTITY'." >&2
+    exit 1
+  fi
+fi
+
 echo "==> Building arm64 slice..."
 swift build -c release --triple arm64-apple-macosx13.0 --scratch-path .build/arm64
 
@@ -48,9 +63,7 @@ cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
 # Signing identity. A stable identity (self-signed is fine) keeps the designated
 # requirement constant across builds, so macOS Accessibility permission survives
 # updates. Ad-hoc ("-") changes every build and resets the permission.
-IDENTITY="${CODESIGN_IDENTITY:-ClipVault Developer}"
-if [ "$IDENTITY" != "-" ] && security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
-  CERT_SHA1="$(security find-certificate -c "$IDENTITY" -Z 2>/dev/null | awk '/^SHA-1 hash:/{print $3}' | head -1)"
+if [ "$IDENTITY" != "-" ]; then
   # Pin the designated requirement to the certificate, so local and CI builds (and
   # any codesign version) produce the exact requirement that TCC stores.
   REQ="=designated => identifier \"com.clipvault.app\" and certificate root = H\"$CERT_SHA1\""
@@ -58,12 +71,12 @@ if [ "$IDENTITY" != "-" ] && security find-identity -p codesigning 2>/dev/null |
   codesign --force --deep -s "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework"
   codesign --force -s "$IDENTITY" -r "$REQ" "$APP"
 else
-  echo "==> WARNING: signing identity '$IDENTITY' not found — using ad-hoc signature (Accessibility permission will reset on every update)"
+  echo "==> Development-only ad-hoc signing (no Keychain access). Do not replace a stable-signed installation with this build."
   codesign --force --deep -s - "$APP/Contents/Frameworks/Sparkle.framework"
   codesign --force -s - "$APP"
 fi
 codesign -d -r- "$APP" 2>&1 | grep designated || true
-codesign --verify --verbose=2 "$APP" 2>&1 | tail -2
+codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tail -2
 
 echo "==> Done: $APP"
 lipo -info "$APP/Contents/MacOS/$APP_NAME"

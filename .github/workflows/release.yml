@@ -9,14 +9,18 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-14
+    runs-on: macos-15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
       - name: Set version from tag (build number derived from the tagged commit)
         run: ./Scripts/set_version.sh "${GITHUB_REF_NAME#v}"
 
-      # Optional but strongly recommended: a stable code-signing identity so macOS keeps the
+      - name: Regression tests and snapshot isolation check
+        run: ./Scripts/check.sh --snapshots
+
+      # A stable code-signing identity is required so macOS keeps the
       # Accessibility permission across updates. Export the identity with
       #   security export -k <keychain> -t identities -f pkcs12 -P <pass> -o signing.p12
       # and store it as secrets CLIPVAULT_SIGNING_P12 (base64) + CLIPVAULT_SIGNING_P12_PASSWORD.
@@ -26,9 +30,10 @@ jobs:
           P12_PASS: ${{ secrets.CLIPVAULT_SIGNING_P12_PASSWORD }}
         run: |
           if [ -z "$P12_B64" ]; then
-            echo "::warning::CLIPVAULT_SIGNING_P12 not set — ad-hoc signing; Accessibility permission will reset on every update."
-            exit 0
+            echo "::error::CLIPVAULT_SIGNING_P12 is required for a stable-signed release."
+            exit 1
           fi
+          umask 077
           KC="$RUNNER_TEMP/build.keychain-db"
           KC_PASS="$(openssl rand -hex 16)"
           security create-keychain -p "$KC_PASS" "$KC"
@@ -42,6 +47,8 @@ jobs:
           security find-identity -p codesigning "$KC"
 
       - name: Build universal app (arm64 + x86_64)
+        env:
+          CODESIGN_IDENTITY: ClipVault Developer
         run: ./Scripts/build.sh
 
       - name: Package DMG
@@ -55,6 +62,7 @@ jobs:
             echo "::error::Repository secret SPARKLE_PRIVATE_KEY is not set — updates cannot be signed."
             exit 1
           fi
+          umask 077
           printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle_key"
           SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle_key" ./Scripts/gen_appcast.sh
 
@@ -66,3 +74,11 @@ jobs:
           files: |
             dist/ClipVault-*.dmg
             dist/appcast.xml
+
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/sparkle_key"
+          if [ -f "$RUNNER_TEMP/build.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/build.keychain-db"
+          fi

@@ -20,6 +20,15 @@ Universal Binary — 原生支援 **Apple Silicon（M 系列）** 與 **Intel** 
 
 </div>
 
+## 1.1 更新重點
+
+- **更精緻的工作空間** — 重製深淺色面板、分類數量、即時擷取狀態、清楚的空白狀態與無障礙控制。
+- **需要隱私時暫停記錄** — 面板、選單列與設定皆可暫停／繼續；暫停期間複製的內容不會在恢復後補記。
+- **更好找的搜尋** — 多關鍵字可跨內容、來源 App 與完整檔案路徑比對，忽略大小寫、重音及全半形，並快取結果。
+- **更可靠的資料保護** — 原子寫入、結束前儲存、本機備份復原、限本人存取的檔案權限、清除前確認，並防止延遲貼到錯誤 App。
+
+完整更新記錄見 [CHANGELOG.md](CHANGELOG.md)。
+
 ## ✨ 功能特色
 
 - 📋 **完整剪貼簿歷史** — 純文字、富文字（RTF）、圖片、檔案、連結、HEX 色碼，全部自動記錄
@@ -82,6 +91,21 @@ swift Scripts/make_icon.swift "$PWD"         # 重新產生 App 圖示
 ```
 
 推送 `v*` 標籤時，GitHub Actions 也會自動建置並發布（見 `.github/workflows/release.yml`）。
+
+
+開發建置預設使用臨時簽章，不會存取私人簽章金鑰。若要保留輔助使用授權，**請勿用開發建置覆蓋固定簽章的正式版**。發布建議使用 `./Scripts/release.sh <版本>`，交由 GitHub Actions 使用已設定的固定身分簽章，避免本機鑰匙圈提示。本機固定簽章必須明確設定 `CODESIGN_IDENTITY="ClipVault Developer"`，可能需要鑰匙圈授權；指定身分不存在時會直接失敗，不會偷偷改用臨時簽章。
+
+### 檢查與安全截圖
+
+回歸測試需 **Swift 6+**（Swift Testing）；App 本身仍支援 Swift 5.9+ 建置。
+
+```bash
+./Scripts/check.sh --snapshots  # 測試、腳本／plist 檢查、UI 截圖與資料隔離驗證
+swift run ClipVault --snapshot /tmp/clipvault-shots --language zh-Hant
+# --language：en / zh-Hant / zh-Hans
+```
+
+截圖模式**一律使用可拋棄的範例歷史與獨立偏好設定**，即使設定 `CLIPVAULT_DATA_DIR` 也不會清除你的真實歷史。歷史索引為 `index.json`，另有同步鏡像 `index.backup.json`；成功儲存後同步更新鏡像，不刻意保留已刪除的歷史。若兩份索引都無法讀取，會保留原檔並顯示警告，而非悄悄覆寫。
 
 ## 🗂 資料與隱私
 

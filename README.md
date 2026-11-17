@@ -20,6 +20,15 @@ Universal Binary — runs natively on both **Apple Silicon (M-series)** and **In
 
 </div>
 
+## What’s new in 1.1
+
+- **A calmer workspace** — refreshed light/dark panels, category counts, live capture status, clearer empty states, and accessible controls.
+- **Pause when you need privacy** — pause/resume from the panel, menu bar, or Settings. Copies made while paused are not imported when you resume.
+- **Find clips faster** — multi-word search across content, source apps, and full file paths; case-, accent-, and width-insensitive matching with cached results.
+- **Safer by default** — atomic history saves, shutdown flushing, local backup recovery, owner-only storage, confirmed clearing, and safeguards against pasting into the wrong app.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release notes.
+
 ## ✨ Features
 
 - 📋 **Complete clipboard history** — plain text, rich text (RTF), images, files, links and hex colors are captured automatically
@@ -82,6 +91,21 @@ swift Scripts/make_icon.swift "$PWD"         # regenerate the app icon
 ```
 
 Releases are also built automatically by GitHub Actions whenever a `v*` tag is pushed (see `.github/workflows/release.yml`).
+
+
+Development builds use an ad-hoc signature by default and never access your private signing key. **Do not install them over a stable-signed release** if you want to preserve Accessibility authorization. For releases, prefer `./Scripts/release.sh <version>`: GitHub Actions signs with the configured stable identity without a local Keychain prompt. Local stable signing requires an explicit `CODESIGN_IDENTITY="ClipVault Developer"` and may ask for Keychain authorization; a missing requested identity fails the build instead of silently falling back.
+
+### Checks and safe snapshots
+
+Regression tests require **Swift 6+** (Swift Testing); building the app still supports Swift 5.9+.
+
+```bash
+./Scripts/check.sh --snapshots  # tests, shell/plist checks, UI rendering, data-isolation check
+swift run ClipVault --snapshot /tmp/clipvault-shots --language en
+# --language: en / zh-Hant / zh-Hans
+```
+
+Snapshot mode **always** uses disposable sample history and isolated preferences, even when `CLIPVAULT_DATA_DIR` is set. It never clears your actual history. History is saved as `index.json` with a mirror `index.backup.json`; the mirror is refreshed on successful saves and does not intentionally retain deleted history. If both indexes are unreadable, the originals are preserved and a warning is shown instead of silently replacing them.
 
 ## 🗂 Data & privacy
 

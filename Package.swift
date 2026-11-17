@@ -7,7 +7,7 @@ let package = Package(
         .macOS(.v13)
     ],
     dependencies: [
-        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0")
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1")
     ],
     targets: [
         .executableTarget(
@@ -20,6 +20,7 @@ let package = Package(
                 // Sparkle.framework is embedded in Contents/Frameworks by Scripts/build.sh
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
-        )
+        ),
+        .testTarget(name: "ClipVaultTests", dependencies: ["ClipVault"])
     ]
 )

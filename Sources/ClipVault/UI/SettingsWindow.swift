@@ -223,6 +223,7 @@ struct GeneralSettingsView: View {
             SettingsCard {
                 SettingRow(title: tr("settings.launchAtLogin")) {
                     Toggle("", isOn: $prefs.launchAtLogin).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(tr("settings.launchAtLogin"))
                 }
                 Divider()
                 SettingRow(title: tr("settings.historyLimit"), note: tr("settings.historyLimit.note")) {
@@ -233,10 +234,12 @@ struct GeneralSettingsView: View {
                     }
                     .labelsHidden()
                     .frame(width: 100)
+                    .accessibilityLabel(tr("settings.historyLimit"))
                 }
                 Divider()
                 SettingRow(title: tr("settings.sound")) {
                     Toggle("", isOn: $prefs.playSound).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(tr("settings.sound"))
                 }
             }
 
@@ -263,18 +266,26 @@ struct GeneralSettingsView: View {
                             }
                         }
                         Toggle("", isOn: $prefs.autoPaste).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(tr("settings.autoPaste"))
                     }
                 }
                 Divider()
                 SettingRow(title: tr("settings.plainDefault")) {
                     Toggle("", isOn: $prefs.plainTextByDefault).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(tr("settings.plainDefault"))
                 }
             }
 
             SectionHeader(text: tr("settings.concealed"))
             SettingsCard {
+                SettingRow(title: tr("capture.pause"), note: tr("capture.note")) {
+                    Toggle("", isOn: $prefs.capturePaused).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(tr("capture.pause"))
+                }
+                Divider()
                 SettingRow(title: tr("settings.concealed"), note: tr("settings.concealed.note")) {
                     Toggle("", isOn: $prefs.ignoreConcealed).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(tr("settings.concealed"))
                 }
             }
         }
@@ -289,6 +300,7 @@ struct GeneralSettingsView: View {
 struct HotkeySettingsView: View {
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var l10n: L10n
+    @ObservedObject private var hotkeys = HotkeyManager.shared
     @State private var isRecording = false
     @State private var monitor: Any?
 
@@ -329,6 +341,13 @@ struct HotkeySettingsView: View {
                 }
             }
 
+            if hotkeys.registrationFailed {
+                Label(tr("hotkey.conflict"), systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+                    .padding(.top, 12)
+            }
+
             HStack(spacing: 8) {
                 Image(systemName: "lightbulb.fill")
                     .foregroundStyle(.yellow)
@@ -350,8 +369,8 @@ struct HotkeySettingsView: View {
             if event.keyCode == 53 { return nil } // Esc cancels
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let carbon = KeyCodeHelper.carbonModifiers(from: flags)
-            let isFKey = (event.keyCode >= 96 && event.keyCode <= 111) || (event.keyCode >= 118 && event.keyCode <= 122)
-            guard carbon != 0 || isFKey else { return nil }
+            let meaningful = flags.intersection([.command, .control, .option])
+            guard !meaningful.isEmpty || KeyCodeHelper.isFunctionKey(UInt32(event.keyCode)) else { return nil }
             prefs.hotkeyKeyCode = UInt32(event.keyCode)
             prefs.hotkeyModifiers = carbon
             return nil
@@ -376,6 +395,12 @@ struct DataSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             SectionHeader(text: tr("settings.data"))
+            if let warning = store.storageWarning {
+                Label(tr(warning), systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.orange)
+                    .padding(.bottom, 10)
+            }
             SettingsCard {
                 SettingRow(title: tr("data.usage")) {
                     Text(ByteCountFormatter.string(fromByteCount: usage, countStyle: .file))
@@ -402,7 +427,7 @@ struct DataSettingsView: View {
             }
         }
         .onAppear { refresh() }
-        .onReceive(store.$items) { _ in refresh() }
+        .onReceive(store.$items.debounce(for: .seconds(1.2), scheduler: RunLoop.main)) { _ in refresh() }
     }
 
     private func refresh() {
@@ -413,21 +438,7 @@ struct DataSettingsView: View {
     }
 
     private func confirmClear() {
-        let alert = NSAlert()
-        alert.messageText = tr("data.clear.title")
-        alert.informativeText = tr("data.clear.message")
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: tr("data.clear.unpinned"))
-        alert.addButton(withTitle: tr("data.clear.all"))
-        alert.addButton(withTitle: tr("data.cancel"))
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            store.clear(includingPinned: false)
-        case .alertSecondButtonReturn:
-            store.clear(includingPinned: true)
-        default:
-            break
-        }
+        HistoryActions.confirmClear(allowPinned: true)
         refresh()
     }
 }

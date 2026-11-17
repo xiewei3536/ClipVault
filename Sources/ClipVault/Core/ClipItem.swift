@@ -96,6 +96,9 @@ struct ClipItem: Identifiable, Codable, Equatable {
     var searchableText: String {
         var parts: [String] = [previewText]
         if let app = sourceAppName { parts.append(app) }
+        parts.append(contentsOf: filePaths ?? [])
+        if let bundleID = sourceAppBundleID { parts.append(bundleID) }
+        parts.append(kind.rawValue)
         parts.append(kind.localizedName)
         return parts.joined(separator: " ").lowercased()
     }
@@ -110,7 +113,8 @@ struct ClipItem: Identifiable, Codable, Equatable {
         guard kind == .color, var hex = text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         if hex.hasPrefix("#") { hex.removeFirst() }
         var value: UInt64 = 0
-        guard Scanner(string: hex).scanHexInt64(&value) else { return nil }
+        guard [3, 6, 8].contains(hex.count), hex.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              Scanner(string: hex).scanHexInt64(&value) else { return nil }
         switch hex.count {
         case 3:
             let r = CGFloat((value >> 8) & 0xF) / 15.0

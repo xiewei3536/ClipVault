@@ -11,6 +11,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:?usage: set_version.sh <version> [--now]}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Version must have the form x.y.z" >&2
+  exit 1
+fi
 if [ "${2:-}" = "--now" ]; then
   BUILD="$(date -u +%Y%m%d%H%M)"
 else

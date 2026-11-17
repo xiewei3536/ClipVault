@@ -1,11 +1,13 @@
 import AppKit
+import Combine
 import Carbon.HIToolbox
 
 /// Registers a system-wide hotkey via Carbon (no special permissions needed).
-final class HotkeyManager {
+final class HotkeyManager: ObservableObject {
     static let shared = HotkeyManager()
 
     var onTrigger: (() -> Void)?
+    @Published private(set) var registrationFailed = false
 
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
@@ -23,10 +25,11 @@ final class HotkeyManager {
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(keyCode, carbonModifiers, hotKeyID,
                                          GetApplicationEventTarget(), 0, &ref)
+        registrationFailed = status != noErr
         if status == noErr {
             hotKeyRef = ref
         } else {
-            NSLog("RegisterEventHotKey failed: \(status)")
+            Diag.note("Global shortcut registration failed: \(status)")
         }
     }
 

@@ -6,35 +6,49 @@ import SwiftUI
 enum SnapshotMode {
     static func runIfRequested() {
         guard let idx = CommandLine.arguments.firstIndex(of: "--snapshot") else { return }
-        let outDir = CommandLine.arguments.count > idx + 1 ? CommandLine.arguments[idx + 1] : "/tmp/clipvault-snapshots"
-        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        let args = CommandLine.arguments
+        let outDir = args.count > idx + 1 && !args[idx + 1].hasPrefix("--")
+            ? args[idx + 1] : "/tmp/clipvault-snapshots"
+        var status: Int32 = 0
+        do {
+            try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+            NSApplication.shared.setActivationPolicy(.accessory)
+            NSApplication.shared.finishLaunching()
+            // AppEnvironment always selects a disposable database and defaults
+            // suite, even when CLIPVAULT_DATA_DIR points at an existing database.
+            seedMockData()
+            PanelController.shared.ensureSelection()
+            let panelView = HistoryPanelView()
+                .environmentObject(PanelController.shared)
+                .environmentObject(HistoryStore.shared)
+                .environmentObject(Prefs.shared)
+                .environmentObject(L10n.shared)
+            let settingsView = SettingsRootView()
+                .environmentObject(Prefs.shared)
+                .environmentObject(L10n.shared)
+                .environmentObject(HistoryStore.shared)
 
-        NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.finishLaunching()
-
-        seedMockData()
-        PanelController.shared.ensureSelection()
-
-        let panelView = HistoryPanelView()
-            .environmentObject(PanelController.shared)
-            .environmentObject(HistoryStore.shared)
-            .environmentObject(Prefs.shared)
-            .environmentObject(L10n.shared)
-
-        let settingsView = SettingsRootView()
-            .environmentObject(Prefs.shared)
-            .environmentObject(L10n.shared)
-            .environmentObject(HistoryStore.shared)
-
-        for (name, appearance) in [("dark", NSAppearance(named: .darkAqua)), ("light", NSAppearance(named: .aqua))] {
-            NSApp.appearance = appearance
-            write(render(panelView, size: PanelController.panelSize), to: "\(outDir)/panel-\(name).png")
+            for (name, appearance) in [("dark", NSAppearance(named: .darkAqua)), ("light", NSAppearance(named: .aqua))] {
+                NSApp.appearance = appearance
+                try write(render(panelView, size: PanelController.panelSize), to: "\(outDir)/panel-\(name).png")
+            }
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            try write(render(settingsView, size: NSSize(width: 720, height: 500)), to: "\(outDir)/settings-dark.png")
+            Prefs.shared.capturePaused = true
+            try write(render(panelView, size: PanelController.panelSize), to: "\(outDir)/panel-paused.png")
+            Prefs.shared.capturePaused = false
+            PanelController.shared.searchText = "safari design"
+            try write(render(panelView, size: PanelController.panelSize), to: "\(outDir)/panel-search.png")
+            PanelController.shared.searchText = "no matching clips"
+            try write(render(panelView, size: PanelController.panelSize), to: "\(outDir)/panel-empty.png")
+            HistoryStore.shared.flush()
+            print("snapshots written to \(outDir) (isolated sample data)")
+        } catch {
+            fputs("Snapshot failed: \(error.localizedDescription)\n", stderr)
+            status = 1
         }
-        NSApp.appearance = NSAppearance(named: .darkAqua)
-        write(render(settingsView, size: NSSize(width: 720, height: 500)), to: "\(outDir)/settings-dark.png")
-
-        print("snapshots written to \(outDir)")
-        exit(0)
+        AppEnvironment.cleanUpSnapshot()
+        exit(status)
     }
 
     private static func render<V: View>(_ view: V, size: NSSize) -> NSBitmapImageRep? {
@@ -55,9 +69,11 @@ enum SnapshotMode {
         return rep
     }
 
-    private static func write(_ rep: NSBitmapImageRep?, to path: String) {
-        guard let rep, let png = rep.representation(using: .png, properties: [:]) else { return }
-        try? png.write(to: URL(fileURLWithPath: path))
+    private static func write(_ rep: NSBitmapImageRep?, to path: String) throws {
+        guard let rep, let png = rep.representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try png.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
     private static func seedMockData() {

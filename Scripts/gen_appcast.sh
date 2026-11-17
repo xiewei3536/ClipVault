@@ -14,14 +14,14 @@ BUILD="$(plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist")"
 DMG="dist/ClipVault-$VERSION.dmg"
 [ -f "$DMG" ] || { echo "Run Scripts/make_dmg.sh first ($DMG missing)" >&2; exit 1; }
 
-./Scripts/fetch_sparkle_tools.sh
+TOOLS_DIR="$(./Scripts/fetch_sparkle_tools.sh)"
 
 echo "==> Signing $DMG ..."
 # Output looks like: sparkle:edSignature="…" length="…"
 if [ -n "${SPARKLE_KEY_FILE:-}" ]; then
-  SIGNATURE_ATTRS="$(./.tools/bin/sign_update --ed-key-file "$SPARKLE_KEY_FILE" "$DMG")"
+  SIGNATURE_ATTRS="$("$TOOLS_DIR/sign_update" --ed-key-file "$SPARKLE_KEY_FILE" "$DMG")"
 else
-  SIGNATURE_ATTRS="$(./.tools/bin/sign_update "$DMG")"
+  SIGNATURE_ATTRS="$("$TOOLS_DIR/sign_update" "$DMG")"
 fi
 
 PUB_DATE="$(LC_ALL=en_US.UTF-8 date -u "+%a, %d %b %Y %H:%M:%S +0000")"

@@ -2,187 +2,284 @@ import AppKit
 import Combine
 import CryptoKit
 
-/// Owns the clipboard history: in-memory list + on-disk persistence.
+/// Main-thread history model with serialized, atomic disk persistence.
 final class HistoryStore: ObservableObject {
     static let shared = HistoryStore()
 
     @Published private(set) var items: [ClipItem] = []
+    /// Localized at presentation time so switching language also updates warnings.
+    @Published private(set) var storageWarning: String?
 
     let baseDir: URL
     let blobsDir: URL
     private var indexURL: URL { baseDir.appendingPathComponent("index.json") }
+    private var backupURL: URL { baseDir.appendingPathComponent("index.backup.json") }
 
     private let io = DispatchQueue(label: "com.clipvault.store", qos: .utility)
     private var saveWork: DispatchWorkItem?
+    private var saveRevision: UInt64 = 0
+    private var pendingGarbage = Set<String>()
     private let imageCache = NSCache<NSString, NSImage>()
+    private let historyLimit: () -> Int
+    private let saveDelay: TimeInterval
+    private var isRecoveryReadOnly = false
 
-    private init() {
-        if let override = ProcessInfo.processInfo.environment["CLIPVAULT_DATA_DIR"] {
-            baseDir = URL(fileURLWithPath: override, isDirectory: true)
-        } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            baseDir = appSupport.appendingPathComponent("ClipVault", isDirectory: true)
+    /// Explicit directories make regression tests independent of the user's database.
+    init(baseDir: URL = AppEnvironment.dataDirectory,
+         historyLimit: @escaping () -> Int = { Prefs.shared.historyLimit },
+         saveDelay: TimeInterval = 0.8) {
+        self.baseDir = baseDir
+        self.blobsDir = baseDir.appendingPathComponent("Blobs", isDirectory: true)
+        self.historyLimit = historyLimit
+        self.saveDelay = saveDelay
+        imageCache.countLimit = 128
+        imageCache.totalCostLimit = 32 * 1024 * 1024
+        do {
+            try FileManager.default.createDirectory(at: blobsDir, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            for directory in [baseDir, blobsDir] {
+                try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            }
+        } catch {
+            storageWarning = "storage.failed"
+            Diag.note("History directory unavailable: \(error.localizedDescription)")
         }
-        blobsDir = baseDir.appendingPathComponent("Blobs", isDirectory: true)
-        try? FileManager.default.createDirectory(at: blobsDir, withIntermediateDirectories: true)
         load()
     }
 
     // MARK: - Load / save
 
     private func load() {
-        guard let data = try? Data(contentsOf: indexURL) else { return }
+        let fm = FileManager.default
+        for url in [indexURL, backupURL] where fm.fileExists(atPath: url.path) {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+        guard fm.fileExists(atPath: indexURL.path) || fm.fileExists(atPath: backupURL.path) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let decoded = try? decoder.decode([ClipItem].self, from: data) {
-            items = decoded
+        for url in [indexURL, backupURL] {
+            do {
+                let decoded = try decoder.decode([ClipItem].self, from: Data(contentsOf: url))
+                // A damaged index must not create duplicate SwiftUI identities.
+                var ids = Set<UUID>()
+                items = decoded.filter { ids.insert($0.id).inserted }
+                if url == backupURL {
+                    storageWarning = "storage.recovered"
+                    Diag.note("History recovered from its local backup")
+                }
+                return
+            } catch {
+                // Do not log clipboard contents or the decoder's payload.
+                Diag.note("History index could not be decoded\(url == backupURL ? " (backup)" : "")")
+            }
         }
+        // Never overwrite an unreadable database with an empty one. The files
+        // remain available for manual recovery; capture stays in memory only.
+        isRecoveryReadOnly = true
+        storageWarning = "storage.unreadable"
     }
 
     func scheduleSave() {
+        guard !isRecoveryReadOnly else { return }
         saveWork?.cancel()
+        saveRevision &+= 1
+        let revision = saveRevision
         let snapshot = items
+        let garbage = pendingGarbage
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys]
-            if let data = try? encoder.encode(snapshot) {
-                try? data.write(to: self.indexURL, options: .atomic)
+            let success = self.persist(snapshot, garbage: garbage)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.saveRevision == revision else { return }
+                if success { self.pendingGarbage.subtract(garbage) }
+                if self.storageWarning != "storage.recovered" {
+                    self.storageWarning = success ? nil : "storage.failed"
+                }
             }
         }
         saveWork = work
-        io.asyncAfter(deadline: .now() + 0.8, execute: work)
+        io.asyncAfter(deadline: .now() + saveDelay, execute: work)
+    }
+
+    /// Drains outstanding writes before quitting, taking snapshots, or replacing the app.
+    @discardableResult
+    func flush() -> Bool {
+        saveWork?.cancel()
+        saveWork = nil
+        saveRevision &+= 1
+        guard !isRecoveryReadOnly else { return false }
+        let snapshot = items
+        let garbage = pendingGarbage
+        let success = io.sync { persist(snapshot, garbage: garbage) }
+        if success { pendingGarbage.subtract(garbage) }
+        if storageWarning != "storage.recovered" { storageWarning = success ? nil : "storage.failed" }
+        return success
+    }
+
+    private func persist(_ snapshot: [ClipItem], garbage: Set<String>) -> Bool {
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys]
+            let data = try encoder.encode(snapshot)
+            try writePrivate(data, to: indexURL)
+            // The backup mirrors the latest committed state, not deleted history.
+            try writePrivate(data, to: backupURL)
+            // Delete blobs only AFTER both indexes stop referring to them.
+            let live = Set(snapshot.flatMap(\.blobNames))
+            for name in garbage.subtracting(live) {
+                if let url = blobURL(name) { try? FileManager.default.removeItem(at: url) }
+            }
+            return true
+        } catch {
+            Diag.note("History save failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func writePrivate(_ data: Data, to url: URL) throws {
+        // .atomic preserves the old index if writing runs out of disk space.
+        try data.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     // MARK: - Mutations
 
-    /// Insert a freshly captured item; bumps an existing duplicate instead.
     func ingest(_ item: ClipItem) {
-        if let idx = items.firstIndex(where: { $0.hash == item.hash }) {
-            var existing = items.remove(at: idx)
+        var next = items
+        var retired: [ClipItem] = []
+        if let idx = next.firstIndex(where: { $0.hash == item.hash && $0.kind == item.kind }) {
+            var existing = next.remove(at: idx)
             existing.lastUsedAt = Date()
-            existing.useCount += 1
+            existing.useCount = existing.useCount < Int.max ? existing.useCount + 1 : Int.max
             existing.sourceAppName = item.sourceAppName ?? existing.sourceAppName
             existing.sourceAppBundleID = item.sourceAppBundleID ?? existing.sourceAppBundleID
-            items.insert(existing, at: 0)
-            // New capture may carry blobs we no longer need.
-            deleteBlobs(of: item)
+            next.insert(existing, at: 0)
+            retired = [item]
         } else {
-            items.insert(item, at: 0)
-            trimOverflow()
+            // A caller may re-import an edited item carrying the same identity.
+            retired = next.filter { $0.id == item.id }
+            next.removeAll { $0.id == item.id }
+            next.insert(item, at: 0)
         }
-        scheduleSave()
+        commit(next, retiring: retired)
     }
 
     func markUsed(_ item: ClipItem) {
-        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[idx].lastUsedAt = Date()
-        items[idx].useCount += 1
-        scheduleSave()
+        var next = items
+        guard let idx = next.firstIndex(where: { $0.id == item.id }) else { return }
+        var used = next.remove(at: idx)
+        used.lastUsedAt = Date()
+        used.useCount = used.useCount < Int.max ? used.useCount + 1 : Int.max
+        next.insert(used, at: 0)
+        commit(next)
     }
 
     func togglePin(_ item: ClipItem) {
-        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[idx].isPinned.toggle()
-        scheduleSave()
+        var next = items
+        guard let idx = next.firstIndex(where: { $0.id == item.id }) else { return }
+        next[idx].isPinned.toggle()
+        commit(next)
     }
 
     func delete(_ item: ClipItem) {
-        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
-        let removed = items.remove(at: idx)
-        deleteBlobs(of: removed)
-        scheduleSave()
+        var next = items
+        guard let idx = next.firstIndex(where: { $0.id == item.id }) else { return }
+        let removed = next.remove(at: idx)
+        commit(next, retiring: [removed])
     }
 
-    /// Clears history. `includingPinned == false` keeps pinned items.
     func clear(includingPinned: Bool) {
-        let (kept, removed) = items.stablePartition { includingPinned ? false : $0.isPinned }
+        let removed = items.filter { includingPinned || !$0.isPinned }
+        commit(items.filter { !includingPinned && $0.isPinned }, retiring: removed)
+    }
+
+    func applyHistoryLimit() { commit(items) }
+
+    /// Publish exactly once per mutation. Intermediate remove/insert publications
+    /// used to invalidate selection and rebuild every search document twice.
+    private func commit(_ next: [ClipItem], retiring: [ClipItem] = []) {
+        let limit = max(10, historyLimit())
+        var kept: [ClipItem] = []
+        var removed = retiring
+        var unpinnedCount = 0
+        for item in next {
+            if !item.isPinned && unpinnedCount >= limit {
+                removed.append(item)
+            } else {
+                kept.append(item)
+                if !item.isPinned { unpinnedCount += 1 }
+            }
+        }
         items = kept
-        removed.forEach(deleteBlobs(of:))
+        let live = Set(kept.flatMap(\.blobNames))
+        for name in removed.flatMap(\.blobNames) where !live.contains(name) {
+            pendingGarbage.insert(name)
+            imageCache.removeObject(forKey: name as NSString)
+        }
         scheduleSave()
     }
 
-    private func trimOverflow() {
-        let limit = max(10, Prefs.shared.historyLimit)
-        var unpinnedCount = items.filter { !$0.isPinned }.count
-        guard unpinnedCount > limit else { return }
-        for idx in stride(from: items.count - 1, through: 0, by: -1) {
-            guard unpinnedCount > limit else { break }
-            if !items[idx].isPinned {
-                let removed = items.remove(at: idx)
-                deleteBlobs(of: removed)
-                unpinnedCount -= 1
-            }
-        }
+    // MARK: - Blobs
+
+    /// Reject traversal and symlinks, even if a hand-edited index contains them.
+    private func blobURL(_ name: String) -> URL? {
+        guard !name.isEmpty, name != ".", name != "..",
+              name == (name as NSString).lastPathComponent, !name.contains("\\") else { return nil }
+        let url = blobsDir.appendingPathComponent(name)
+        if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { return nil }
+        return url
     }
 
-    private func deleteBlobs(of item: ClipItem) {
-        let names = [item.rtfFile, item.imageFile, item.thumbFile].compactMap { $0 }
-        guard !names.isEmpty else { return }
-        let dir = blobsDir
-        io.async {
-            for name in names {
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
-            }
-        }
-        imageCache.removeObject(forKey: (item.imageFile ?? "") as NSString)
-        imageCache.removeObject(forKey: (item.thumbFile ?? "") as NSString)
-    }
-
-    // MARK: - Blob helpers
-
-    func writeBlob(_ data: Data, ext: String) -> String {
+    func writeBlob(_ data: Data, ext: String) -> String? {
+        guard !isRecoveryReadOnly, !ext.isEmpty, ext.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
         let name = UUID().uuidString + "." + ext
-        try? data.write(to: blobsDir.appendingPathComponent(name), options: .atomic)
-        return name
+        do {
+            try io.sync { try writePrivate(data, to: blobsDir.appendingPathComponent(name)) }
+            return name
+        } catch {
+            storageWarning = "storage.failed"
+            Diag.note("Clipboard blob could not be saved")
+            return nil
+        }
     }
 
     func blobData(_ name: String?) -> Data? {
-        guard let name else { return nil }
-        return try? Data(contentsOf: blobsDir.appendingPathComponent(name))
+        guard let name, let url = blobURL(name) else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     func image(named name: String?) -> NSImage? {
-        guard let name else { return nil }
+        guard let name, let url = blobURL(name) else { return nil }
         if let cached = imageCache.object(forKey: name as NSString) { return cached }
-        guard let img = NSImage(contentsOf: blobsDir.appendingPathComponent(name)) else { return nil }
-        imageCache.setObject(img, forKey: name as NSString)
-        return img
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        let pixels = image.representations.first.map { Double($0.pixelsWide) * Double($0.pixelsHigh) } ?? 0
+        let cost = Int(min(Double(32 * 1024 * 1024), max(0, pixels * 4)))
+        imageCache.setObject(image, forKey: name as NSString, cost: cost)
+        return image
     }
 
-    // MARK: - Stats
+    // MARK: - Stats / hashing
 
     func storageUsage() -> Int64 {
+        guard let files = FileManager.default.enumerator(at: baseDir,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileAllocatedSizeKey], options: [.skipsHiddenFiles]) else { return 0 }
         var total: Int64 = 0
-        for dir in [baseDir, blobsDir] {
-            guard let files = try? FileManager.default.contentsOfDirectory(
-                at: dir, includingPropertiesForKeys: [.totalFileAllocatedSizeKey], options: [.skipsSubdirectoryDescendants]
-            ) else { continue }
-            for f in files {
-                let values = try? f.resourceValues(forKeys: [.totalFileAllocatedSizeKey])
-                total += Int64(values?.totalFileAllocatedSize ?? 0)
+        for case let url as URL in files {
+            if let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileAllocatedSizeKey]), values.isRegularFile == true {
+                total += Int64(values.fileAllocatedSize ?? 0)
             }
         }
         return total
     }
 
-    // MARK: - Hashing
-
     static func hash(of data: Data) -> String {
-        SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func hash(of string: String) -> String {
-        hash(of: Data(string.utf8))
-    }
+    static func hash(of string: String) -> String { hash(of: Data(string.utf8)) }
 }
 
-private extension Array {
-    /// Returns (kept, removed) keeping order.
-    func stablePartition(keepIf keep: (Element) -> Bool) -> ([Element], [Element]) {
-        var kept: [Element] = [], removed: [Element] = []
-        for e in self { keep(e) ? kept.append(e) : removed.append(e) }
-        return (kept, removed)
-    }
+extension ClipItem {
+    var blobNames: [String] { [rtfFile, imageFile, thumbFile].compactMap { $0 } }
 }

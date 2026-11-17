@@ -11,7 +11,7 @@ final class UpdaterManager: NSObject, SPUStandardUserDriverDelegate {
 
     /// Sparkle only works inside a real .app bundle — stay dormant in
     /// dev runs (`swift run`, snapshots).
-    private let canUpdate = Bundle.main.bundleIdentifier != nil
+    private let canUpdate = !AppEnvironment.isSnapshot && Bundle.main.bundleURL.pathExtension == "app"
 
     private override init() {
         super.init()

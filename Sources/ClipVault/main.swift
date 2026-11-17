@@ -1,9 +1,11 @@
 import AppKit
 import SwiftUI
 import ApplicationServices
+import Combine
 
 final class StatusBarController {
     private var statusItem: NSStatusItem!
+    private var pauseSubscription: AnyCancellable?
 
     init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -14,6 +16,14 @@ final class StatusBarController {
             button.target = self
             button.action = #selector(handleClick)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        pauseSubscription = Prefs.shared.$capturePaused.sink { [weak self] paused in
+            guard let button = self?.statusItem.button else { return }
+            let symbol = paused ? "pause.rectangle" : "doc.on.clipboard.fill"
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "ClipVault")
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "ClipVault — " + tr(paused ? "capture.paused" : "capture.active")
         }
     }
 
@@ -38,6 +48,10 @@ final class StatusBarController {
         let updateItem = NSMenuItem(title: tr("update.check"), action: #selector(checkUpdates), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
+        let pauseItem = NSMenuItem(title: tr(Prefs.shared.capturePaused ? "capture.resume" : "capture.pause"),
+                                   action: #selector(toggleCapture), keyEquivalent: "")
+        pauseItem.target = self
+        menu.addItem(pauseItem)
         let clearItem = NSMenuItem(title: tr("menu.clear"), action: #selector(clearHistory), keyEquivalent: "")
         clearItem.target = self
         menu.addItem(clearItem)
@@ -54,7 +68,8 @@ final class StatusBarController {
     @objc private func showPanel() { PanelController.shared.show(fromStatusButton: statusItem.button) }
     @objc private func openSettings() { SettingsWindowController.shared.show() }
     @objc private func checkUpdates() { UpdaterManager.shared.checkForUpdates() }
-    @objc private func clearHistory() { HistoryStore.shared.clear(includingPinned: false) }
+    @objc private func toggleCapture() { Prefs.shared.capturePaused.toggle() }
+    @objc private func clearHistory() { HistoryActions.confirmClear(allowPinned: false) }
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
@@ -86,13 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         ClipboardMonitor.shared.stop()
+        HotkeyManager.shared.unregister()
+        HistoryStore.shared.flush()
     }
 
     /// First launch: greet the user with one history entry that doubles as a tutorial.
     private func seedWelcomeItemIfNeeded() {
         let key = "didSeedWelcome"
-        guard !UserDefaults.standard.bool(forKey: key), HistoryStore.shared.items.isEmpty else { return }
-        UserDefaults.standard.set(true, forKey: key)
+        guard !AppEnvironment.defaults.bool(forKey: key), HistoryStore.shared.items.isEmpty else { return }
+        AppEnvironment.defaults.set(true, forKey: key)
         let text = tr("app.tagline") + "  🎉  " + Prefs.shared.hotkeyDescription
         let item = ClipItem(kind: .text, text: text,
                             sourceAppName: tr("app.name"),

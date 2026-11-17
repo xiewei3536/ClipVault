@@ -7,39 +7,40 @@ final class PasteService {
     static let shared = PasteService()
     private init() {}
 
-    /// Puts the item's content on the general pasteboard.
-    func copyToPasteboard(_ item: ClipItem, plainText: Bool) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-
+    /// Validate and prepare content before replacing the user's current clipboard.
+    /// Named pasteboards and isolated stores are injectable for regression tests.
+    @discardableResult
+    func copyToPasteboard(_ item: ClipItem, plainText: Bool,
+                          pasteboard pb: NSPasteboard = .general,
+                          store: HistoryStore = .shared) -> Bool {
+        var objects: [NSPasteboardWriting] = []
+        let entry = NSPasteboardItem()
         switch item.kind {
-        case .text, .link, .color:
-            pb.setString(item.text ?? "", forType: .string)
-        case .richText:
-            if !plainText, let rtf = HistoryStore.shared.blobData(item.rtfFile) {
-                pb.setData(rtf, forType: .rtf)
+        case .text, .link, .color, .richText:
+            guard let text = item.text else { return false }
+            entry.setString(text, forType: .string)
+            if item.kind == .richText, !plainText, let rtf = store.blobData(item.rtfFile) {
+                entry.setData(rtf, forType: .rtf)
             }
-            pb.setString(item.text ?? "", forType: .string)
+            objects = [entry]
         case .image:
-            if let data = HistoryStore.shared.blobData(item.imageFile) {
-                pb.setData(data, forType: .png)
-                if let rep = NSBitmapImageRep(data: data),
-                   let tiff = rep.tiffRepresentation {
-                    pb.setData(tiff, forType: .tiff)
-                }
+            guard let data = store.blobData(item.imageFile),
+                  ClipboardMonitor.hasSafeImageDimensions(data) else { return false }
+            entry.setData(data, forType: .png)
+            if let rep = NSBitmapImageRep(data: data), let tiff = rep.tiffRepresentation {
+                entry.setData(tiff, forType: .tiff)
             }
+            objects = [entry]
         case .file:
-            let urls = (item.filePaths ?? []).map { URL(fileURLWithPath: $0) as NSURL }
-            if !urls.isEmpty {
-                pb.writeObjects(urls)
-            } else {
-                pb.setString(item.text ?? "", forType: .string)
-            }
+            guard let paths = item.filePaths, !paths.isEmpty,
+                  paths.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else { return false }
+            objects = paths.map { URL(fileURLWithPath: $0) as NSURL }
         }
-        // Mark as our own write so the monitor doesn't duplicate it,
-        // but bump usage stats ourselves.
+        pb.clearContents()
+        guard pb.writeObjects(objects) else { return false }
         pb.setData(Data(), forType: ClipboardMonitor.internalMarker)
-        HistoryStore.shared.markUsed(item)
+        store.markUsed(item)
+        return true
     }
 
     var isAccessibilityTrusted: Bool {
@@ -84,36 +85,42 @@ final class PasteService {
         openAccessibilitySettings()
     }
 
-    /// Waits until the user has released all physical modifier keys
-    /// (⇧⌘ from the hotkey, ⌥ from ⌥⏎ …), then sends ⌘V. Otherwise the
-    /// held modifiers would merge into the synthetic event and the target
-    /// app would see ⇧⌘V / ⌥⌘V instead of a plain paste.
-    func sendPasteKeystrokeWhenReady(deadline: Date = Date().addingTimeInterval(1.0)) {
+    /// Never deliver a delayed paste to a different app or with clipboard content
+    /// copied after the user selected an item. If focus/modifiers don't settle,
+    /// leave the content copied so the user can paste manually instead.
+    func sendPasteKeystrokeWhenReady(to target: NSRunningApplication?, clipboardVersion: Int,
+                                    deadline: Date = Date().addingTimeInterval(1.5)) {
+        guard let target, !target.isTerminated, target.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              NSPasteboard.general.changeCount == clipboardVersion else { return }
+        guard Date() < deadline else {
+            Diag.note("paste: left copied content intact; focus or modifiers did not settle")
+            return
+        }
         let held = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
-        if held.isEmpty || Date() > deadline {
-            // Tiny grace period so the key window handoff completes.
+        let focused = NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+        if held.isEmpty && focused {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+                let modifiers = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
+                guard modifiers.isEmpty,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
+                      NSPasteboard.general.changeCount == clipboardVersion else { return }
                 self?.sendPasteKeystroke()
             }
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
-                self?.sendPasteKeystrokeWhenReady(deadline: deadline)
+                self?.sendPasteKeystrokeWhenReady(to: target, clipboardVersion: clipboardVersion, deadline: deadline)
             }
         }
     }
 
-    /// Sends ⌘V to the frontmost application.
-    func sendPasteKeystroke() {
-        guard isAccessibilityTrusted else {
-            Diag.note("paste: skipped ⌘V — Accessibility not trusted")
-            return
-        }
-        let src = CGEventSource(stateID: .combinedSessionState)
-        let keyDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
-        let keyUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
-        keyDown?.flags = .maskCommand
-        keyUp?.flags = .maskCommand
-        keyDown?.post(tap: .cghidEventTap)
-        keyUp?.post(tap: .cghidEventTap)
+    private func sendPasteKeystroke() {
+        guard isAccessibilityTrusted else { return }
+        let source = CGEventSource(stateID: .combinedSessionState)
+        let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+        down?.flags = .maskCommand
+        up?.flags = .maskCommand
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
     }
 }
